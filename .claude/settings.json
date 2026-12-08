@@ -4,8 +4,8 @@
       "WebFetch(domain:proxy.golang.org)", "WebFetch(domain:pkg.go.dev)", "WebFetch(domain:github.com)"],
     "deny": ["Bash(git push:*)", "Bash(sudo:*)", "Bash(launchctl:*)", "Bash(ollama pull:*)", "Bash(ollama rm:*)",
       "Bash(codesign:*)", "Bash(xcrun notarytool:*)", "Bash(open /Applications:*)",
-      "Edit(/Users/dave/code/ai-root/superConductor/**)", "Write(/Users/dave/code/ai-root/superConductor/**)",
-      "Edit(/Applications/**)", "Write(/Applications/**)",
-      "Edit(/Users/dave/.superconductor/**)", "Write(/Users/dave/.superconductor/**)"]
+      "Edit(//Users/dave/code/ai-root/superConductor/**)",
+      "Edit(//Applications/**)",
+      "Edit(~/.superconductor/**)"]
   }
 }
