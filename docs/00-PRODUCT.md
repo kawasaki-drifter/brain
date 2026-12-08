@@ -121,6 +121,7 @@ is a recorded exercise net with the operator as analyst.
 | 2026-12-08 | **Built on the superConductor core, including seal and Secure Enclave custody; magazine defaults to the best local models, not allied.** | Operator word, 19:40: "If seal and secure enclave are built I want them included along with the model magazine but default to the best possible local models rather than allied." Both are built (`CORE-IMPORT.md`). |
 | 2026-12-08 | **Open 1 ruled: a selected model is trusted; no verifier tier.** | Operator word, 21:07: "If Qwen is selected it's trusted, doubling up models will make the app too slow." §3 gains the line; `01` §2.4 rewritten. |
 | 2026-12-08 | **Open 5 struck: no Kafka write-back.** | Operator word, 21:07: "brain is not designed to publish over the wire." |
+| 2026-12-08 | **Open 3 confirmed: receive-only, not silent.** Standing calls recorded: build phases 2+ run unattended on the M5 with the builder/reviewer split; classification markings off for synthetic demo data; speaker↔callsign binding set at op start in Provision and recorded as evidence; demo TAK server is OpenTAKServer on the M2 as a separate process; no demo date yet, build proceeds in phase order. | Operator word, 21:21: "agreed" (Open 3 and the calls); "No demo date yet - build of stream is ongoing". GitHub repository renamed to kawasaki-drifter/brain. |
 | 2026-12-08 | **Phase 1 started on the M5 Pro; core imported at superConductor 56406a14a.** | Operator word, 20:33: "Start phase 1 on this machine." Open 4 resolved below. |
 
 ## Open — needs the operator's word before §3/§4 freeze
@@ -131,7 +132,7 @@ is a recorded exercise net with the operator as analyst.
 2. ~~**The feed shape.**~~ *Resolved 2026-12-08 by the design: both. Raw video arrives (TAK video links, MediaMTX, or hq-streams references) and brain runs detection; detections already published as CoT are ingested as observations of their own source.* Original text: Do detections arrive as CoT markers from TAK-ML running on the operators' devices, or
    does raw video arrive and brain runs detection? The §2 verbs assume **both**; the hardware budget
    (`01-ARCHITECTURE.md` §4) depends on the answer.
-3. **Passive vs subscribe.** A TAK Server streaming connection, RTSP and Mumble are all subscriptions: the
+3. ~~**Passive vs subscribe.**~~ *Confirmed 2026-12-08: receive-only means brain never publishes; it is not invisible — it authenticates to the TAK server, media server and Mumble to receive.* Original text: A TAK Server streaming connection, RTSP and Mumble are all subscriptions: the
    box authenticates and requests. "Receive-only" (never publish) is the property this document commits to;
    "silent on the wire" is not achievable with those sources and is not claimed. Confirm that reading.
 4. ~~**Name of the shared core module**~~ *Resolved 2026-12-08: vendored now as a pinned copy (`CORE-IMPORT.md`) because superConductor is paused and must not be touched; extracted into one shared module both products import when superConductor resumes.* Original text: and whether it is extracted from superConductor's tree or vendored.
