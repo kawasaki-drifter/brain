@@ -1,0 +1,108 @@
+# Observation record and evidence IDs
+
+*2026-12-08 · phase 1 spec · status: draft for the operator's approval (phase 1 gate). Governs the live op store
+(`01-ARCHITECTURE.md` §3) and every citation brain emits.*
+
+## 1. The rule
+
+Every input, from either door, becomes exactly one **observation** before anything else sees it. Every claim
+brain makes cites one or more **evidence IDs**, and every evidence ID resolves to observations in the store.
+Nothing else is citable.
+
+## 2. Observation
+
+```json
+{
+  "obs_id": "01JF3K8ZQ6X2M4V9R7T5N0B1C2",
+  "lane": "cot",
+  "door": "kafka",
+  "source": {
+    "kind": "kafka",
+    "name": "ops.cot.v1",
+    "partition": 3,
+    "offset": 118204,
+    "schema_id": 42
+  },
+  "t_source": "2026-12-08T14:02:11.250Z",
+  "t_receipt": "2026-12-08T14:02:11.913Z",
+  "position": { "lat": 51.4321, "lon": -0.9876, "hae": 54.0, "ce": 9.0, "le": 15.0 },
+  "producer": { "kind": "wire" },
+  "evidence_id": "ev:cot:ANDROID-6a1f9c@2026-12-08T14:02:11.250Z",
+  "payload": { "...": "lane-specific, §3" }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `obs_id` | ULID, minted at receipt. Unique per observation, never reused. |
+| `lane` | Closed set: `cot`, `voice`, `video`, `klv`, `sensor`, `detection`, `transcript`. |
+| `door` | `tak` or `kafka`. Recorded, never used in the evidence ID (§4.2). |
+| `source` | Where it physically came from. TAK: server host and port, or mesh group. Mumble: server and channel. MediaMTX: path. Kafka: topic, partition, offset, schema ID. |
+| `t_source` | The source's own time stamp (CoT `time`, KLV precision time stamp, Mumble packet time mapped to wall clock). `null` when the source has none. Never invented. |
+| `t_receipt` | brain's clock at receipt. Always present. |
+| `position` | WGS-84 with circular and linear error where the source gives them. Absent, not zero, when unknown. |
+| `producer` | `wire` for anything received; `model` with `capability`, `model_name`, `weights_digest` and `confidence` for anything brain derived; `rule` with `rule_id` for rule firings. |
+| `evidence_id` | §4. Derived deterministically from the content, so the same fact gets the same ID. |
+| `payload` | §3. Validated against the lane's schema; a record that fails is rejected and counted, never repaired. |
+
+Observations are append-only. A correction is a new observation that names the one it supersedes
+(`supersedes: obs_id`); the old one stays.
+
+## 3. Payload by lane
+
+| Lane | Payload carries | Produced by |
+|---|---|---|
+| `cot` | `uid`, `type`, `how`, `stale`, `callsign`, `group`, `remarks`, `links[]`, `video{url,uid}` when the event advertises a stream, raw `detail` kept as text | wire |
+| `voice` | `net`, `speaker{mumble_user, session}`, `start`, `end`, `media{url, codec}` | wire |
+| `transcript` | `voice_obs` (the `voice` observation it came from), `text`, `words[]{w, t0, t1, p}`, `language`, extracted `entities[]{kind: grid|callsign|count|equipment, text, char_span}` | model (`asr`) |
+| `video` | `stream_id`, `url`, `codec`, `platform_id`, `has_klv`, `start` | wire |
+| `klv` | `stream_id`, `pts`, MISB ST 0601 decoded fields: platform lat/lon/alt/heading/pitch/roll, sensor angles, frame centre, four corners | wire |
+| `detection` | `stream_id`, `frame`, `pts`, `label`, `box[x,y,w,h]`, `track_id`, `geo{lat,lon,err_m}` when KLV allowed projection | model (`detect`) |
+| `sensor` | `sensor_id`, `reading`, `units`, `quality` | wire |
+
+A speaker-to-callsign binding (Mumble user → ATAK callsign → CoT UID) is itself an observation in lane `cot`
+with `producer.kind = rule` and the operator's mapping as its source, so a transcript's speaker is cited, not
+assumed.
+
+## 4. Evidence IDs
+
+### 4.1 Format
+
+`ev:<kind>:<key>` — plain ASCII, URL-safe, stable across runs.
+
+| Kind | Key | Example | Resolves to |
+|---|---|---|---|
+| `cot` | `<uid>@<t_source>` | `ev:cot:ANDROID-6a1f9c@2026-12-08T14:02:11.250Z` | the CoT observation |
+| `span` | `<voice obs evidence key>#<t0_ms>-<t1_ms>` | `ev:span:murmur/patrol/bravo2@2026-12-08T14:02:09Z#1840-4120` | the words in that window of the transcript |
+| `frames` | `<stream_id>#<f_first>-<f_last>` | `ev:frames:uav1#2210-2390` | detections and KLV in that range, plus one keyframe |
+| `track` | `<stream_id>/<track_id>#<f_first>-<f_last>` | `ev:track:uav1/17#2210-2390` | the detections of one tracked object |
+| `sensor` | `<sensor_id>@<t_source>` | `ev:sensor:seismic-03@2026-12-08T14:01:58Z` | the reading |
+| `rule` | `<rule_id>@<t_receipt>` | `ev:rule:area-entry/BRIDGE@2026-12-08T14:04:31Z` | the firing and its inputs |
+
+### 4.2 Door independence
+
+The evidence ID never contains the door or the Kafka offset. The same CoT event received from the TAK server
+and from `ops.cot.v1` resolves to one evidence ID with two observations behind it. That is how brain proves
+both doors give the same picture (demo step 2) and how it de-duplicates when both are open.
+
+### 4.3 What a claim must satisfy before it is shown
+
+1. Every cited evidence ID resolves in the store.
+2. The claim's time window contains every cited observation's `t_source` (or `t_receipt` when null).
+3. Every grid, callsign, count and number in the claim appears in a cited observation's payload.
+4. A claim that joins two lanes names the join: distance in metres and time gap in seconds, computed, not
+   generated.
+
+A claim that fails any of these is shown as UNKNOWN with the failed check named. This runs on the inherited
+`api/envelope` claim and class shapes; class `measured` requires checks 1–3, a fused claim is `computed`.
+
+## 5. Gate properties for phase 2
+
+- G-OBS-1 A record that fails its lane schema is rejected and counted; the store is unchanged.
+- G-OBS-2 Replaying one recorded CoT session through both doors yields identical evidence-ID sets.
+- G-OBS-3 No observation is ever mutated; a supersede leaves both.
+- G-OBS-4 `t_source` is never filled from `t_receipt`.
+- G-OBS-5 brain sends zero CoT bytes to the TAK server across a full replay (packet capture).
+- G-EV-1 A mutant claim citing a non-existent evidence ID is refused.
+- G-EV-2 A mutant claim whose grid is not in its evidence is refused.
+- G-EV-3 The seal key tag and access group in use are brain's, never superConductor's.
