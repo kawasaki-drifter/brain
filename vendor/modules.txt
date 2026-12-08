@@ -1,79 +1,57 @@
 # github.com/dustin/go-humanize v1.0.1
 ## explicit; go 1.16
 github.com/dustin/go-humanize
-# github.com/ebitengine/purego v0.9.0
-## explicit; go 1.18
-github.com/ebitengine/purego
-github.com/ebitengine/purego/internal/cgo
-github.com/ebitengine/purego/internal/fakecgo
-github.com/ebitengine/purego/internal/strings
-# github.com/emirpasic/gods v1.18.1
-## explicit; go 1.2
-github.com/emirpasic/gods/containers
-github.com/emirpasic/gods/lists
-github.com/emirpasic/gods/lists/arraylist
-github.com/emirpasic/gods/trees
-github.com/emirpasic/gods/trees/binaryheap
-github.com/emirpasic/gods/utils
 # github.com/google/uuid v1.6.0
 ## explicit
 github.com/google/uuid
+# github.com/klauspost/compress v1.20.5
+## explicit; go 1.25
+github.com/klauspost/compress
+github.com/klauspost/compress/flate
+github.com/klauspost/compress/fse
+github.com/klauspost/compress/gzip
+github.com/klauspost/compress/huff0
+github.com/klauspost/compress/internal/cpuinfo
+github.com/klauspost/compress/internal/le
+github.com/klauspost/compress/internal/race
+github.com/klauspost/compress/internal/regmask
+github.com/klauspost/compress/internal/snapref
+github.com/klauspost/compress/s2
+github.com/klauspost/compress/zstd
+github.com/klauspost/compress/zstd/internal/xxhash
 # github.com/mattn/go-isatty v0.0.20
 ## explicit; go 1.15
 github.com/mattn/go-isatty
-# github.com/mitchellh/colorstring v0.0.0-20190213212951-d06e56a500db
-## explicit
-github.com/mitchellh/colorstring
 # github.com/ncruces/go-strftime v1.0.0
 ## explicit; go 1.17
 github.com/ncruces/go-strftime
-# github.com/patrickmn/go-cache v2.1.0+incompatible
-## explicit
-github.com/patrickmn/go-cache
+# github.com/pierrec/lz4/v4 v4.1.34
+## explicit; go 1.22
+github.com/pierrec/lz4/v4
+github.com/pierrec/lz4/v4/internal/lz4block
+github.com/pierrec/lz4/v4/internal/lz4errors
+github.com/pierrec/lz4/v4/internal/lz4stream
+github.com/pierrec/lz4/v4/internal/xxh32
 # github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
 ## explicit; go 1.12
 github.com/remyoudompheng/bigfft
-# github.com/rivo/uniseg v0.4.7
-## explicit; go 1.18
-github.com/rivo/uniseg
-# github.com/schollz/progressbar/v2 v2.15.0
-## explicit; go 1.13
-github.com/schollz/progressbar/v2
-# github.com/shota3506/onnxruntime-purego v0.0.0-20260315223538-8db8bd7424b2
-## explicit; go 1.25
-github.com/shota3506/onnxruntime-purego/internal/cstrings
-github.com/shota3506/onnxruntime-purego/onnxruntime
-github.com/shota3506/onnxruntime-purego/onnxruntime/internal/api
-github.com/shota3506/onnxruntime-purego/onnxruntime/internal/api/v23
-# github.com/sugarme/regexpset v0.0.0-20200920021344-4d4ec8eaf93c
-## explicit; go 1.14
-github.com/sugarme/regexpset
-# github.com/sugarme/tokenizer v0.3.0
-## explicit; go 1.23.0
-github.com/sugarme/tokenizer
-github.com/sugarme/tokenizer/decoder
-github.com/sugarme/tokenizer/model
-github.com/sugarme/tokenizer/model/bpe
-github.com/sugarme/tokenizer/model/unigram
-github.com/sugarme/tokenizer/model/wordlevel
-github.com/sugarme/tokenizer/model/wordpiece
-github.com/sugarme/tokenizer/normalizer
-github.com/sugarme/tokenizer/pretokenizer
-github.com/sugarme/tokenizer/pretrained
-github.com/sugarme/tokenizer/processor
-github.com/sugarme/tokenizer/spm
-github.com/sugarme/tokenizer/util
-github.com/sugarme/tokenizer/util/slice
+# github.com/twmb/franz-go v1.22.4
+## explicit; go 1.26.0
+github.com/twmb/franz-go/pkg/kbin
+github.com/twmb/franz-go/pkg/kerr
+github.com/twmb/franz-go/pkg/kgo
+github.com/twmb/franz-go/pkg/kgo/internal/sticky
+github.com/twmb/franz-go/pkg/kgo/internal/xsync
+github.com/twmb/franz-go/pkg/kversion
+github.com/twmb/franz-go/pkg/sasl
+# github.com/twmb/franz-go/pkg/kmsg v1.15.2
+## explicit; go 1.26.0
+github.com/twmb/franz-go/pkg/kmsg
+github.com/twmb/franz-go/pkg/kmsg/internal/kbin
 # golang.org/x/sys v0.46.0
 ## explicit; go 1.25.0
 golang.org/x/sys/unix
 golang.org/x/sys/windows
-# golang.org/x/text v0.25.0
-## explicit; go 1.23.0
-golang.org/x/text/transform
-golang.org/x/text/unicode/norm
-# gopkg.in/yaml.v3 v3.0.1
-## explicit
 # modernc.org/libc v1.74.1
 ## explicit; go 1.25.0
 modernc.org/libc

@@ -1,0 +1,141 @@
+// braind is brain's daemon (phase-2 brief item 1): opens the sealed observation store under
+// brain's own Secure-Enclave key (never superConductor's), runs the TAK and Kafka doors, and
+// serves a loopback-only HTTP API and map.
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+
+	"brain/internal/door/kafka"
+	"brain/internal/door/tak"
+	"brain/internal/obs"
+	"brain/internal/sealkey"
+)
+
+func main() {
+	cfg, err := LoadConfig()
+	if err != nil {
+		log.Fatalf("braind: config: %v", err)
+	}
+
+	host, _, err := net.SplitHostPort(cfg.ListenAddr)
+	if err != nil || (host != "127.0.0.1" && host != "localhost" && host != "::1") {
+		log.Fatalf("braind: listen_addr must be loopback, got %q (brain publishes nothing over any wire — CLAUDE.md rule 3)", cfg.ListenAddr)
+	}
+
+	allowSoftware := cfg.DevSoftwareKey || os.Getenv("BRAIN_DEV_SOFTWARE_KEY") == "1"
+	runDir := filepath.Dir(cfg.StorePath)
+	keySrc, err := sealkey.Open(runDir, cfg.MissionID, allowSoftware)
+	if err != nil {
+		log.Fatalf("braind: key: %v", err)
+	}
+	defer keySrc.Close()
+	log.Printf("braind: DEK custody mode: %s", keySrc.Mode())
+
+	dek, err := keySrc.DEK()
+	if err != nil {
+		log.Fatalf("braind: DEK: %v", err)
+	}
+	store, err := obs.Open(cfg.StorePath, dek)
+	if err != nil {
+		log.Fatalf("braind: store: %v", err)
+	}
+	defer store.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var takDoor *tak.Door
+	if cfg.TAK.ServerAddr != "" || cfg.TAK.MulticastGroup != "" {
+		takDoor = tak.New(tak.Config{
+			ServerAddr:            cfg.TAK.ServerAddr,
+			CertFile:              cfg.TAK.CertFile,
+			KeyFile:               cfg.TAK.KeyFile,
+			InsecureSkipTLSVerify: cfg.TAK.InsecureSkipTLSVerify,
+			MulticastGroup:        cfg.TAK.MulticastGroup,
+			MulticastPort:         cfg.TAK.MulticastPort,
+		})
+		go takDoor.Run(ctx)
+		go pumpTAK(ctx, takDoor, store)
+	}
+
+	var kafkaDoor *kafka.Door
+	if len(cfg.Kafka.Brokers) > 0 && cfg.Kafka.Topic != "" {
+		kafkaDoor = kafka.New(kafka.Config{
+			Brokers:     cfg.Kafka.Brokers,
+			Topic:       cfg.Kafka.Topic,
+			GroupID:     cfg.Kafka.GroupID,
+			StartOffset: cfg.Kafka.StartOffset,
+		})
+		go func() {
+			if err := kafkaDoor.Run(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("braind: kafka door: %v", err)
+			}
+		}()
+		go pumpKafka(ctx, kafkaDoor, store)
+	}
+
+	srv := newServer(store, takDoor, kafkaDoor)
+	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
+	go func() {
+		log.Printf("braind: listening on http://%s (loopback only)", cfg.ListenAddr)
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("braind: http: %v", err)
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	<-sigCh
+	log.Printf("braind: shutting down")
+	cancel()
+	httpSrv.Close()
+}
+
+// pumpTAK parses raw CoT from the TAK door and appends valid events to the store, counting
+// malformed-XML rejections on the door's own stats (ParseCoT already applies the lane schema;
+// store.Append would reject again defensively, but the first line of rejection for the TAK door
+// is "this was not parseable CoT at all", which ParseCoT alone can see).
+func pumpTAK(ctx context.Context, d *tak.Door, store *obs.Store) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-d.Events:
+			in, err := tak.ParseCoT(ev.Raw, ev.SourceKind, ev.SourceName)
+			if err != nil {
+				d.Stats.Rejected.Add(1)
+				msg := err.Error()
+				d.Stats.LastRejection.Store(&msg)
+				continue
+			}
+			if _, err := store.Append(ctx, in); err != nil {
+				d.Stats.Rejected.Add(1)
+				msg := err.Error()
+				d.Stats.LastRejection.Store(&msg)
+			}
+		}
+	}
+}
+
+func pumpKafka(ctx context.Context, d *kafka.Door, store *obs.Store) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case in := <-d.Items:
+			if _, err := store.Append(ctx, in); err != nil {
+				d.Stats.Rejected.Add(1)
+				msg := err.Error()
+				d.Stats.LastRejection.Store(&msg)
+			}
+		}
+	}
+}
