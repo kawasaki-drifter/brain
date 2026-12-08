@@ -42,11 +42,9 @@ Example `ops.cot.v1` value:
 }
 ```
 
-## 3. The topic brain may produce
+## 3. brain produces nothing
 
-| Topic | Key | Value | Default |
-|---|---|---|---|
-| `brain.insights.v1` | insight ID | `claim`, `class`, `evidence_ids[]`, `t_window`, `producer` (models and digests), `t_emit` | **Off.** Enabled only once `00-PRODUCT.md` Open 5 is ratified. Never mirrored to the TAK network. |
+brain consumes only. It publishes no topic and writes nothing to Kafka or the TAK network (`00-PRODUCT.md` §3; Open 5 struck 2026-12-08: "brain is not designed to publish over the wire"). Its consumer-group offsets are the only state it commits to the broker.
 
 ## 4. Failure behaviour (what makes brain the acceptance test)
 

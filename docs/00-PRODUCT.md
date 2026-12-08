@@ -53,7 +53,11 @@ run* (§4); it does not loosen *what their output may become*.
   stated, whatever the policy admits.
 - **Every line names its producer.** A report line can be traced to the model that drafted it, the model
   that verified it, and the evidence it rests on. This is what makes a loosened admission policy safe to
-  read: the reader can see that a T3 model drafted a line and a T1 verifier admitted it.
+  read: the reader can see which selected model drafted a line and which evidence checks it passed.
+- **A selected model is trusted (ruled 2026-12-08).** Whatever the analyst selects in the magazine,
+  Qwen included, is trusted for every role it fills. There is no second model verifying the first;
+  what stands between a draft and the glass is the deterministic evidence check (every cited ID
+  resolves, every grid, callsign and number appears in its evidence), which runs no model.
 - **Injection defence is always on.** The feeds are untrusted input: a hostile CoT remark, a poisoned
   mission package, an adversary on the voice net. superConductor's wording already names "network-origin
   observation content" as the untrusted surface; here it is the primary one.
@@ -115,11 +119,13 @@ is a recorded exercise net with the operator as analyst.
 | 2026-12-08 | **Renamed takBrain → brain; superConductor paused; brain is the AI test consumer for hq-streams.** | Operator word, 2026-12-08 18:20: "pause work on superConductor and start work on takBrain. Rename takBrain to brain." Purpose: "I need a test consumer that can run AI" for the stream platform; demo = an ATAK session plus drone footage through hq-streams to the MacBook, with AI/ML analysis and reports. |
 | 2026-12-08 | **Kafka door and media-server video added (§1, §4).** | Operator word, 18:20 (quoted in §4). |
 | 2026-12-08 | **Built on the superConductor core, including seal and Secure Enclave custody; magazine defaults to the best local models, not allied.** | Operator word, 19:40: "If seal and secure enclave are built I want them included along with the model magazine but default to the best possible local models rather than allied." Both are built (`CORE-IMPORT.md`). |
+| 2026-12-08 | **Open 1 ruled: a selected model is trusted; no verifier tier.** | Operator word, 21:07: "If Qwen is selected it's trusted, doubling up models will make the app too slow." §3 gains the line; `01` §2.4 rewritten. |
+| 2026-12-08 | **Open 5 struck: no Kafka write-back.** | Operator word, 21:07: "brain is not designed to publish over the wire." |
 | 2026-12-08 | **Phase 1 started on the M5 Pro; core imported at superConductor 56406a14a.** | Operator word, 20:33: "Start phase 1 on this machine." Open 4 resolved below. |
 
 ## Open — needs the operator's word before §3/§4 freeze
 
-1. **The output boundary.** §3 keeps the provenance classes strict and admits a T3 draft as `measured` only
+1. ~~**The output boundary.**~~ *Ruled 2026-12-08: "If Qwen is selected it's trusted, doubling up models will make the app too slow." No T1 verifier tier; the selected model is trusted; the deterministic evidence check (no model) stays (§3).* Original text: §3 keeps the provenance classes strict and admits a T3 draft as `measured` only
    after the deterministic verifier passes. This is the drafter's recommendation ("loosen admission, not
    output"). Ratify or amend.
 2. ~~**The feed shape.**~~ *Resolved 2026-12-08 by the design: both. Raw video arrives (TAK video links, MediaMTX, or hq-streams references) and brain runs detection; detections already published as CoT are ingested as observations of their own source.* Original text: Do detections arrive as CoT markers from TAK-ML running on the operators' devices, or
@@ -129,4 +135,4 @@ is a recorded exercise net with the operator as analyst.
    box authenticates and requests. "Receive-only" (never publish) is the property this document commits to;
    "silent on the wire" is not achievable with those sources and is not claimed. Confirm that reading.
 4. ~~**Name of the shared core module**~~ *Resolved 2026-12-08: vendored now as a pinned copy (`CORE-IMPORT.md`) because superConductor is paused and must not be touched; extracted into one shared module both products import when superConductor resumes.* Original text: and whether it is extracted from superConductor's tree or vendored.
-5. **Writing back to Kafka.** The 2026-12-08 design has brain publish its cited claims as a `brain.insights.v1` topic so hq-streams can show a downstream sink consuming AI output. That touches §3 "Nothing leaves over a wire". Built behind a setting that is **off by default**; it never reaches the TAK network in any setting. Ratify (amend §3 to "never publishes to the op's TAK network; may publish to the HQ platform it consumes from") or strike.
+5. ~~**Writing back to Kafka.**~~ *Ruled 2026-12-08: "brain is not designed to publish over the wire." Struck. brain publishes nothing to Kafka or TAK in any setting; §3 "Nothing leaves over a wire" stands unamended. Insights stay on the glass and in local export.* Original text: The 2026-12-08 design has brain publish its cited claims as a `brain.insights.v1` topic so hq-streams can show a downstream sink consuming AI output. That touches §3 "Nothing leaves over a wire". Built behind a setting that is **off by default**; it never reaches the TAK network in any setting. Ratify (amend §3 to "never publishes to the op's TAK network; may publish to the HQ platform it consumes from") or strike.

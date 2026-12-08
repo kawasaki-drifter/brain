@@ -49,7 +49,7 @@ The full-lineage bar (superConductor `00` §3, 2026-09-19/20) is **not** adopted
 is not a bar to rostering. `scripts/lineage.sh` runs as a census that populates the MBOM, with `--check`
 reporting rather than failing.
 
-**Default selection (2026-12-08):** each capability slot defaults to the best-performing local model whatever its lineage. Starting defaults, confirmed by a bake-off on the demo scenario before the demo freezes: `reason` Qwen3-32B (MBOM row signed 2026-11-29, grade C); `vision` Qwen-VL family 7–8B; `asr` Whisper large-v3-turbo (whisper.cpp); `detect` RF-DETR (Apache-2.0 — Ultralytics YOLO is AGPL-3.0 and is not admitted); tracker ByteTrack. Alternatives kept resident-capable: gemma4:26b, gpt-oss:20b. The §2.4 rule that verification stays T1 is unchanged (`00` Open 1).
+**Default selection (2026-12-08):** each capability slot defaults to the best-performing local model whatever its lineage. Starting defaults, confirmed by a bake-off on the demo scenario before the demo freezes: `reason` Qwen3-32B (MBOM row signed 2026-11-29, grade C); `vision` Qwen-VL family 7–8B; `asr` Whisper large-v3-turbo (whisper.cpp); `detect` RF-DETR (Apache-2.0 — Ultralytics YOLO is AGPL-3.0 and is not admitted); tracker ByteTrack. Alternatives kept resident-capable: gemma4:26b, gpt-oss:20b. Whatever is selected is trusted (§2.4).
 
 ### 2.2 The magazine
 The signed loadout carries **many** entries, more than fit in memory. An **op profile** names which subset is
@@ -71,17 +71,18 @@ superConductor removed `vision` and `track` as pack concerns. brain restores `vi
 and adds `detect` (TAK-ML / ONNX detectors, structured output). `track` is *not* added: tracking across
 frames is a product of `detect` events in the live store, computed, not a model capability.
 
-### 2.4 What a tier may touch — the structural constraint
-This is where "trust loosened for operational use" is made precise (`00` §3/§4, Open 1):
+### 2.4 Trust — the selected model is trusted (ruled 2026-12-08)
+The October draft split roles by tier and required a T1 verifier to admit any T3 draft. Ruled out on
+2026-12-08 (`00` Open 1): "If Qwen is selected it's trusted, doubling up models will make the app too slow."
 
-| Role | Admitted tiers | Constraint |
+| Role | Who fills it | Constraint |
 |---|---|---|
-| Draft (reason, vision, asr, detect) | T1, T2, **T3** | Output is a *candidate*. |
-| Verify (entail, guard) | T1 only | The deterministic trust path and its models stay lineage-clean. A T3 model never adjudicates its own claim. |
-| Class assignment | no model | Deterministic, as in superConductor. |
+| Draft, describe, transcribe, detect | The model the analyst selected for that capability | Trusted. Its name, digest and grade are on every line it produced. |
+| Evidence check | **No model** | Deterministic: cited IDs resolve, time windows hold, grids/callsigns/numbers appear in the evidence (`design/observation-and-evidence.md` §4.3). |
+| Class assignment | No model | Deterministic, as in superConductor. |
 
-So a Qwen VLM may describe a frame and a Qwen reasoner may draft a SITREP; what reaches the glass as
-`measured` is what the T1 verifier admitted against the store. The reader sees both producers on every line.
+The inherited NLI entailer (`services/entail`) is not on the default path; it stays in the import for the
+free-text op-documents store and runs only where a claim cites document prose.
 
 ### 2.5 Proactivity *(superConductor §2.4 unchanged, and load-bearing)*
 Tier 1 deterministic interrupt (analyst-set rules only) · Tier 2 the quiet ranked list (LOOK) · Tier 3
@@ -186,5 +187,6 @@ the numbers, not before them.
 
 | Date | Change | Reason |
 |---|---|---|
+| 2026-12-08 | §2.4 rewritten: selected model trusted, no verifier tier (`00` Open 1); no Kafka write-back (`00` Open 5). | Operator word, 21:07. |
 | 2026-12-08 | v0.2: Kafka door and media servers (§4), core imported at 56406a14a (§1), best-local magazine default (§2), map surface (§6). | `00` §7, 2026-12-08. |
 | 2026-10-14 | Created as a delta on superConductor's architecture. | `00` §7, 2026-10-14. Two products on one core: this file names the shared core exactly so the split is an extraction, not a rewrite. |
