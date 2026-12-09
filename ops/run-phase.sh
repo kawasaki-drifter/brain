@@ -26,11 +26,11 @@ run_role() {
 }
 
 if [[ "$WHAT" == builder || "$WHAT" == both ]]; then
-  run_role builder "$DIR/BRIEF.md" || { status "builder failed; reviewer not started"; exit 1; }
+  run_role builder "$DIR/${BRIEF:-BRIEF.md}" || { status "builder failed; reviewer not started"; exit 1; }
 fi
 if [[ "$WHAT" == reviewer || "$WHAT" == both ]]; then
-  run_role reviewer "$DIR/REVIEW-BRIEF.md"
-  v=$(git -C "$REPO" show "phase-$N:ops/phase-$N/REVIEW.md" 2>/dev/null | grep -m1 '^VERDICT:' || echo "VERDICT: (no review file)")
+  run_role reviewer "$DIR/${REVIEW:-REVIEW-BRIEF.md}"
+  v=$(git -C "$REPO" show "phase-$N:ops/phase-$N/REVIEW.md" 2>/dev/null | grep -m1 -E '^[#[:space:]]*VERDICT:' || echo "VERDICT: (no review file)")
   status "$v"
 fi
 status "DONE"
