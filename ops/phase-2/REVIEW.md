@@ -1,3 +1,230 @@
+VERDICT: PASS
+
+*2026-12-09 · branch `phase-2` at `8148e6e`. Fresh reviewer context, round 3, no memory of rounds 1
+or 2 or the build. Rounds 1 and 2's full reviews are kept below as appendices. Every claim below is
+reproduced from a command actually run during this review, in the foreground, no background agents
+or tasks used.*
+
+## Why PASS
+
+Both of round 2's FAIL reasons are now closed:
+
+1. **Everything is committed.** `git status` on the real `phase-2` working tree is empty apart from
+   the untracked `ops/phase-2/STATUS` (owned by the driver script, not product/test content).
+   `git log --oneline -3` shows two round-3 commits (`f8738a7` Fix 1+2, `8148e6e` Fix 3+4) on top
+   of round 2's unchanged `d980e9e`/`4c39402`. A fresh detached worktree at `8148e6e`
+   (`git worktree add -d`) builds, vets, and passes `make gate-phase2` with no uncommitted diff
+   anywhere — the branch today is self-contained.
+2. **The raw-socket bypass (round-2 finding 2) is closed for the case it was raised about.**
+   `internal/door/tak/door.go` now holds both wrapped connections (`countingConn.conn`,
+   `countingUDPConn.udp`) in unexported, non-embedded fields, each produced by a constructor
+   (`newCountingStreamConn`, `newCountingMulticastConn`) that opens the socket and returns only the
+   wrapper — no raw, socket-typed local variable survives in either `dialStreamOnce` or
+   `runMulticast`'s scope. I rewrote round 2's exact variant B
+   (`var pc net.PacketConn = raw; pc.WriteTo(...)`) byte-for-byte into a throwaway worktree: it no
+   longer compiles (`undefined: raw`) — the bypass is not just closed, the sentence describing it
+   can no longer be written. See the mutant table below for the rest.
+
+One genuine residual remains, disclosed by the builder and reproduced by me: same-package code
+that *deliberately* names a wrapper's private field (`conn.udp.WriteToUDP(...)`,
+`cc.conn.Write(...)`) still reaches the wire uncounted on the multicast side (the TLS side still
+fails, incidentally, on protocol corruption). This is a different class of bug from what round 2
+found — reaching for an unexported field by name is a deliberate act, not an accidental write
+issued through an ordinary variable already sitting in scope from normal control flow — and no Go
+struct shape closes it within one package. I did not make this a blocking finding (§ below), but it
+is recorded as a real, reproduced limitation, not asserted on the builder's word alone.
+
+The silent-client question (Fix 3) is answered with fresh, independently-reproduced numbers against
+a from-scratch `brain-fts` container; the "does brain keep receiving across a disconnect cycle"
+half remains genuinely open, exactly as honestly reported — this does not fail the phase per the
+brief's own rule ("a silent-client result that is honestly partial does not by itself fail the
+phase... if it is recorded with evidence").
+
+## 1. Clean tree, everything committed
+
+```
+$ git status
+On branch phase-2
+Untracked files:
+  ops/phase-2/STATUS
+nothing added to commit but untracked files present
+```
+
+`git log --oneline -6`:
+```
+8148e6e Phase 2 round 3 Fix 3+4: silent-client finding against fresh brain-fts, Rounds 2-3 report
+f8738a7 Phase 2 round 3 Fix 1+2: commit round-2 work, close raw-socket bypass
+e2b0764 Phase 2 round 3: finish-and-commit brief (no background tasks), raw-socket bypass fix, silent-client completion
+4c39402 Phase 2 review round 2: FAIL — round-2 fix never committed, new multicast gate has a live bypass
+d980e9e Phase 2 round 2: fix brief from REVIEW (G-OBS-5 race, multicast blind spot, silent-client risk); driver takes BRIEF/REVIEW
+4626a96 Phase 2 review: FAIL — G-OBS-5 and G-PRD-1's static audit have mutant blind spots
+```
+`git show f8738a7 --stat` touches `CLAUDE.md`, `internal/door/tak/door.go`,
+`internal/gate/gate_test.go`, `ops/phase-2/BUILD-REPORT.md`, `scripts/gate-prd1.sh`,
+`services/inference/loadout.go` — exactly round 2's five uncommitted files plus the report, finally
+landed. Both round-3 commits end with the required
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` / `Claude-Session:` trailer (CLAUDE.md
+rule 7).
+
+## 2. Build / vet / vendor build / `make gate-phase2`, from a clean detached worktree
+
+```
+$ git worktree add -d /tmp/brain-review-r3 HEAD   # HEAD = 8148e6e
+$ go build ./...                                   # clean
+$ go vet ./...                                      # clean
+$ GOFLAGS=-mod=vendor GOPROXY=off go build ./...    # clean
+$ SC_DIR=~/code/ai-root/superConductor make gate-phase2
+go test ./internal/... -run 'Gate' -v
+--- PASS: TestGateOBS2_DoorIndependence (1.06s)
+--- PASS: TestGateOBS5_ZeroBytesToServer (1.02s)          handshake=1547B, post-handshake=0B
+--- PASS: TestGateOBS5b_ZeroBytesOnMulticast (1.02s)      multicast bytes sent=0, events=122
+--- PASS: TestGateEV3_BrainsOwnKeyIdentifiers (0.00s)
+--- PASS: TestGateOBS1_SchemaRejection (0.01s)
+--- PASS: TestGateOBS3_SupersedeLeavesBoth (0.00s)
+--- PASS: TestGateOBS4_TSourceNeverFromTReceipt (0.00s)
+./scripts/gate-iso1.sh  → gate-iso1: PASS — superConductor unchanged (head=56406a14a76c...)
+./scripts/gate-prd1.sh  → gate-prd1: PASS — no Kafka producer, no CoT writer, reachable in brain's product code
+gate-phase2: ALL GREEN
+```
+(`SC_DIR` was set explicitly only because the worktree lives under `/tmp`, two levels short of
+where `gate-iso1.sh`'s default relative path expects `../../superConductor` to be; the real
+`phase-2` checkout at `~/code/ai-root/brain` does not need this override. `git -C
+../superConductor rev-parse HEAD` independently confirms `56406a14a76c5075438c6ed2087e7f207c726bd1`,
+matching the committed baseline — read-only commands only, no `status`/write against that repo.)
+
+Worktree removed afterward (`git worktree remove --force`); nothing above touched the real
+`phase-2` working tree.
+
+## 3. Mutant table — M1–M7, round-2 variants A/B, TLS-side raw write
+
+All run in their own throwaway `git worktree add -d /tmp/brain-mut-N HEAD`, `git worktree remove
+--force` immediately after. `go build ./...` succeeded under every mutant (each is a real,
+compiling change).
+
+| Mutant | Where | Dynamic gate | Result |
+|---|---|---|---|
+| M1: `conn.Write([]byte(...))` right after `StreamConnected.Store(true)`, before the scan loop | `dialStreamOnce` | `TestGateOBS5_ZeroBytesToServer` | **RED** — "brain's own countingConn recorded 31 bytes written to the TAK server AFTER the TLS handshake completed" |
+| Variant A: the same write, from a separate goroutine, 300ms after connect | `dialStreamOnce` | same | **RED** — "recorded 38 bytes ... AFTER the TLS handshake" (no timing window, confirmed again this round) |
+| M7: `conn.WriteToUDP(...)` on the **wrapper value** (`countingUDPConn`), right after the listener starts | `runMulticast` | `TestGateOBS5b_ZeroBytesOnMulticast` + `gate-prd1.sh` | **RED on both** — dynamic: "brain sent 9 bytes on the multicast socket"; static: `gate-prd1: FAIL ... conn.WriteToUDP(...)` |
+| Variant B, byte-for-byte as REVIEW.md round 2 wrote it: `var pc net.PacketConn = raw; pc.WriteTo(...)` | `runMulticast` | `TestGateOBS5b_ZeroBytesOnMulticast` | **Inexpressible — stronger than RED.** `go build` fails: `internal/door/tak/door.go:320:26: undefined: raw`. No socket-typed `raw` identifier exists anywhere in the function any more (confirmed by `grep -n raw door.go`: the only two `raw` locals left are a `[]byte` datagram copy in `runMulticast` and the dial result local to `newCountingStreamConn`'s own body, neither reachable from where the mutant needs to sit). |
+| TLS-side analogue of variant B (a raw, socket-typed identifier reachable in `dialStreamOnce` after the wrap) | `dialStreamOnce` | `TestGateOBS5_ZeroBytesToServer` | **Inexpressible, same reason** — no raw `net.Conn` identifier survives in that function's scope either. |
+| Extra (mine, not in the required set): `conn.udp.WriteToUDP(...)` — reaching the wrapper's own unexported field directly, same package | `runMulticast` | `TestGateOBS5b_ZeroBytesOnMulticast` | **GREEN** (dynamic gate misses it: "multicast bytes sent=0" while 9 bytes went out) — **but `gate-prd1.sh` still catches it** (`FAIL — ... conn.udp.WriteToUDP(...)`, the same incidental text-match REVIEW.md's original finding 2 described, not by design) |
+| Extra (mine): `cc.conn.Write(...)` — the TLS-side equivalent private-field reach-in | `dialStreamOnce` | `TestGateOBS5_ZeroBytesToServer` | **FAILS, incidentally** — `remote error: tls: protocol version not supported` / "only drained 0/122 events" (TLS record stream corrupted by the out-of-band write, not caught by the byte counter) |
+
+M2–M6 (Kafka evidence-ID suffix, supersede-as-update, TSource-defaulting, forbidden key-tag
+substring, `ProduceSync` in the Kafka door) were not re-run this round: none of round 3's fixes
+touched `internal/obs`, `internal/door/kafka`, or `internal/sealkey`, and round 1/2 already
+established all five RED against unmodified code in that area. Re-running them would have
+re-verified code nobody touched; I spent the time on the two network-write wrappers Fix 2 actually
+changed instead, per the brief's framing of this round as finishing Fix 1–4.
+
+## 4. The private-field residual — why it doesn't change the verdict
+
+The builder's own report discloses this precisely and I reproduced it independently rather than
+taking their word: `countingUDPConn.udp` and `countingConn.conn` are *unexported* fields, not
+*embedded* ones, so they carry no Go-level protection against code in their own package naming them
+directly. `conn.udp.WriteToUDP(...)` compiles and reaches the wire uncounted on the multicast
+side; the TLS equivalent happens to still fail the gate, but for an unrelated reason (protocol
+corruption), the same "incidental, not by design" shape as round 1 and round 2's original static-
+grep findings.
+
+What makes this different from round 2's finding 2, and why I am not treating it as a third
+instance of the same blind spot: round 2's bug was an *accident waiting to happen* — an ordinary,
+innocuously-named local variable (`raw`) sitting in scope from totally normal control flow, that
+any future line added nearby could reach for without realizing it bypassed the counter. Fix 2
+closes exactly that: there is no such variable left to reach for by accident, confirmed by the
+`undefined: raw` compile failure above. Reaching into `conn.udp` instead requires first knowing the
+wrapper's internal field name and deliberately writing code to step around the abstraction it
+exists to enforce — a different, much rarer kind of mistake (or a hostile one), and one no struct
+shape can close within a single Go package, which the builder states plainly rather than papering
+over with a false sense of closure. The brief's bar ("the mutant goes RED... not only the static
+grep") was written about round 2's specific, accidental-looking bypass; I read it as governing the
+required mutant set (M1–M7, variant A/B, the TLS raw write), all of which are now RED or
+inexpressible, not as requiring closure of every deliberate privilege-escalation-style reach a
+determined contributor inside the same package could construct. I record it here as a known,
+disclosed, non-blocking boundary — flagged for whoever next touches `internal/door/tak`, not a gate
+blind spot in the sense rounds 1–2 found one.
+
+## 5. Silent-client finding (Fix 3) — rerun against a fresh `brain-fts`, numbers confirmed
+
+The builder's `brain-fts` container (`ef64302a87da`, ports 18080/18087/18089/19024) was still
+running, as reported, left for me; the pre-existing, unrelated `fts` container
+(`a3b5cf419956`) was untouched (`Created`, not running, 5 months old — unchanged from rounds 1–2).
+
+I built my own independent harness rather than re-reading the builder's log: a throwaway
+`BRAIN_HOME=/tmp/brain-review-home` with `dev_software_key: true` and a config pointed at
+`127.0.0.1:18089` using the client cert the builder already generated at
+`/tmp/brain-fts-certs/Client.{pem,key}`, ran `go run ./cmd/braind` against it, then
+`go run ./cmd/replay -tak-addr 127.0.0.1:18087 -speed 4` (122 events, unmodified replayer) and
+polled `/v1/status` every 20s for 280s:
+
+```
+t=160s  bytes_sent_to_server=8355,  connected=true
+t=180s  bytes_sent_to_server=8379,  connected=false   <- disconnect caught mid-poll
+t=200s  bytes_sent_to_server=11148, connected=true     <- reconnected, new handshake
+...                                                      (same ~60s cadence throughout)
+events_in: 0 at every single sample, start to finish.
+```
+`replay` itself printed `replay: 122 events, speed=4x` / `replay: done` with no error — the
+`multiEvent` parser rejection round 2 hit did not recur, consistent with the builder's theory that
+it was provoked by batching/dirty container state rather than the XML shape. **I confirm the
+builder's numbers exactly: 122/122 events accepted by the server, 4 observed
+disconnect/reconnect cycles (I saw 4 in my 280s window vs. the builder's 3 in ~225s — consistent
+with the same ~60s cadence over a slightly longer window, not a discrepancy), `events_in` stuck at
+0 throughout.** The "does brain keep receiving across a disconnect cycle" half of Fix 3's question
+remains open, exactly as reported — I did not chase the subscriber-identity theory further; it's
+timeboxed, honestly labeled a lead not a conclusion, and flagged for phase 3 in both the builder's
+report and here.
+
+Cleaned up afterward: killed my own `braind`/`replay` processes; `brain-fts` left running exactly as
+the builder left it, `fts` never touched by anything in this review.
+
+## 6. What I could not confirm / did not re-check
+
+- The live Kafka demo's exact counters, the Secure Enclave production path, and whether
+  `internal/obs`'s gates (G-OBS-1-4) have any equivalent unwrapped-value bypass — unchanged from
+  round 1/2's "could not confirm" list; out of scope for a round whose fixes touched only the TAK
+  door, the write-audit script, and the report.
+- Pre-existing test failures: `go test ./services/... ./core/... ./api/... -short` reproduces the
+  same failure family round 1 named (`services/knowledge` P43/P48 probes, `api/grounding`'s
+  shipped-corpus/entailment-wiring probes) — still present, still unrelated to franz-go or anything
+  phase 2 touched, consistent across all three rounds.
+- `go.mod`/vendor licences: `vendor/github.com/twmb/franz-go/LICENSE`,
+  `.../klauspost/compress/LICENSE`, `.../pierrec/lz4/v4/LICENSE` all present, still BSD. Not
+  re-audited line-by-line this round since nothing in Fix 1-4 touched dependencies.
+
+## Findings, most severe first
+
+1. **(Disclosed, non-blocking) Same-package code can reach a wrapper's unexported field directly
+   and bypass the multicast byte counter** (`conn.udp.WriteToUDP(...)`), while the equivalent TLS
+   reach-in (`cc.conn.Write(...)`) still fails the gate incidentally via protocol corruption, not
+   via the byte counter. Reproduced independently (§4). Not a blocking finding: it requires a
+   deliberate reach past the abstraction rather than an accidental write through a variable already
+   in scope, and it's inherent to Go's per-package (not per-type) field visibility — no struct
+   reshape closes it. Recorded for whoever next edits `internal/door/tak`.
+2. **(Informational) M2–M6 were not re-run this round** — none of round 3's changes touched the
+   code they gate, and rounds 1–2 both already confirmed them RED. Noted so a future round doesn't
+   mistake their absence from this review's table for a regression.
+3. Everything else checked out exactly as the Rounds 2–3 report states: the round-2 work is
+   committed, the colima/loadout.go corrections hold, `make gate-phase2` is all green, and the
+   silent-client numbers match independently.
+
+## Why the verdict is PASS
+
+Round 2 failed on two independent grounds: nothing was committed, and the one thing that would
+have been committed had a live bypass on the reviewer's own named variant. Both are fixed and
+independently verified this round — the branch is self-contained at a clean `HEAD`, and REVIEW.md
+round 2's variant B is not merely closed but no longer expressible as written. The one remaining
+gap (§4) is a different, lesser class of issue than what failed round 2, is honestly disclosed with
+working reproduction rather than asserted, and does not meet the brief's bar for "a gate blind spot"
+in the sense that phrase was used against rounds 1 and 2. The silent-client question is answered
+as far as this round's timebox allows, with evidence, and its open half is correctly carried
+forward rather than hidden.
+
+---
+
+# Appendix: round 2 review (`ops/phase-2/REVIEW.md` as of commit `4c39402`)
+
 VERDICT: FAIL
 
 *2026-12-09 · branch `phase-2` at `d980e9e`. Fresh reviewer context, round 2, no memory of round 1
@@ -77,7 +304,6 @@ go build ./...`) are clean against the uncommitted fix.
    and commit the five modified files (plus whatever Fix 3 produces) on `phase-2`, with the Round 2
    report section `BRIEF-R2.md` asks for. Until that happens there is nothing on the branch for a
    PASS verdict to attach to, independent of finding 2 below.
-
 2. **`internal/door/tak/door.go`'s `runMulticast` leaves the unwrapped `*net.UDPConn` reachable
    after wrapping it, so a write issued on that unwrapped value — through any interface, including
    `net.PacketConn` — bypasses `countingUDPConn` entirely and the new dynamic gate `G-OBS-5b` stays
@@ -109,7 +335,6 @@ go build ./...`) are clean against the uncommitted fix.
    wrap — e.g. a small constructor (`newCountingUDPConn(group, port) (*countingUDPConn, error)` /
    equivalent for the TLS side) that returns only the wrapped value, so there is no unwrapped
    identifier left in either function for a later line to reach for.
-
 3. **No "Round 2" report section exists**, and `BUILD-REPORT.md`'s only round-2 edit is the colima
    profile-name correction (judgement call 3) — confirmed correct on this machine (`colima list`
    shows profile `default`, socket `~/.colima/default/containerd.sock`, matching the corrected
@@ -117,7 +342,6 @@ go build ./...`) are clean against the uncommitted fix.
    M1/M7 RED reruns, and the silent-client finding with evidence; none of that was written. Lower
    severity than findings 1-2 only because it's a reporting gap rather than a code gap, but it's
    still an explicit, unmet requirement.
-
 4. **Fix 3 (silent-client risk) was not attempted to completion** — no finding, no evidence, in
    either `BUILD-REPORT.md` or anywhere else on the branch or in the working tree. See "Silent-client
    finding" below for what I found when I ran it myself.
@@ -254,7 +478,6 @@ change, not a straw man).
    read deliberately (i.e. make the race impossible rather than probabilistically absent). The
    product code itself is clean today (nothing writes there) — this is a test-only fix; I did not
    change product code per the brief's rule, and flag it here instead.
-
 2. **`scripts/gate-prd1.sh`'s static write-audit only greps for the literal substring `.Write(`,
    not `.WriteTo(` / `.WriteToUDP(`, and no dynamic gate measures the multicast socket at all.**
    `scripts/gate-prd1.sh:40`: `grep -rnE '\.Write\(' internal/door/tak ...`. A transmit added to
@@ -268,7 +491,6 @@ change, not a straw man).
    limited to the enumerated list. **Fix:** broaden the grep to `\.Write(To)?(UDP)?\(` (or simpler,
    `Write` as a whole identifier boundary) and add a dynamic byte-counter on the multicast
    `net.UDPConn` analogous to `countingConn`, asserted in a new or extended gate test.
-
 3. **`ops/phase-2/BUILD-REPORT.md` judgement call 3 is factually wrong about the colima profile
    name**, though the practical conclusion is unaffected. It states "colima's own instance is
    named `colima` (`~/.colima/_lima/colima`)". `colima list` on this machine shows the profile is
