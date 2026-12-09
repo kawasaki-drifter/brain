@@ -11,13 +11,13 @@ import (
 )
 
 // ResolveLoadoutPath is the loadout manifest path's own derivation, mirroring ResolveStoreRoot's
-// three-rung shape: SC_LOADOUT if set to anything non-blank, else ~/.superconductor/loadout.json if that
+// three-rung shape: BRAIN_LOADOUT if set to anything non-blank, else ~/.brain/loadout.json if that
 // file exists, else "" (honestly unprovisioned — never a path that does not exist, which would turn an
 // honest "absent" into a confusing read error at every downstream caller).
 //
 // Added for cmd/superd's spawn() (24SERVE-P17, gates/superd/CONTRACT.md amendment round 4): a superd
 // started by launchd RunAtLoad before the GUI ever ran this session inherits a frozen os.Environ()
-// snapshot with no SC_LOADOUT, and never updates it afterward. This is the ONE exported derivation that
+// snapshot with no BRAIN_LOADOUT, and never updates it afterward. This is the ONE exported derivation that
 // fix calls — deliberately NOT re-derived inline there (the AB-3 lesson: one resolution, every caller
 // obeys it).
 func ResolveLoadoutPath() string {

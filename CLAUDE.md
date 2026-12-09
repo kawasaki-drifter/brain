@@ -30,5 +30,7 @@ Read `docs/00-PRODUCT.md` (the constitution: it outranks any brief), `docs/01-AR
 ## Environment (the M5 Pro)
 
 - Go 1.26.4 at `~/.local/go/bin/go`. Build offline from `vendor/` (`-mod=vendor` is the default here).
-- Containers: colima is running (containerd). Use `nerdctl.lima` (there is no `docker` binary).
+- Containers: colima is running (containerd). Use `colima nerdctl -- <args>` (there is no `docker`
+  binary; `nerdctl.lima` does not work on this machine — its plain rootless mode isn't set up
+  against colima's root-owned containerd).
 - Python 3 is available for test harness scripts.

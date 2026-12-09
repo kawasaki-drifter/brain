@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"log"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,10 +16,10 @@ import (
 // the TAK server's streaming TCP/TLS port. MulticastGroup/MulticastPort default to the standard
 // mesh SA group (239.2.3.1:6969).
 type Config struct {
-	ServerAddr     string // "" disables the TLS stream door
-	CertFile       string
-	KeyFile        string
-	CAFile         string
+	ServerAddr            string // "" disables the TLS stream door
+	CertFile              string
+	KeyFile               string
+	CAFile                string
 	InsecureSkipTLSVerify bool // test-only: a self-signed test server cert
 
 	MulticastGroup string // "" disables the multicast door; default 239.2.3.1
@@ -27,21 +28,35 @@ type Config struct {
 
 // Stats is the §8 per-door counter block, read by /v1/status.
 type Stats struct {
-	StreamConnected   atomic.Bool
-	StreamLastEvent   atomic.Int64 // unix nanos
+	StreamConnected    atomic.Bool
+	StreamLastEvent    atomic.Int64 // unix nanos
 	MulticastListening atomic.Bool
 	MulticastLastEvent atomic.Int64
 
-	EventsIn    atomic.Int64
-	Rejected    atomic.Int64
+	EventsIn      atomic.Int64
+	Rejected      atomic.Int64
 	LastRejection atomic.Pointer[string]
 
 	// BytesSent is every application-layer byte brain has written to the TAK server connection,
-	// across the life of the process. It must be 0, or exactly the documented protocol minimum,
-	// for the whole life of a replay (G-OBS-5). Nothing in this package writes to the connection
-	// at all once connected (see Door.runStream) — this counter exists so the gate can assert
-	// that invariant from outside, not because the code needs it to decide anything.
+	// across the life of the process (handshake + post-handshake). Nothing in this package
+	// writes to the connection at all once connected (see Door.runStream) — this counter exists
+	// so the status endpoint can show the handshake-only figure, not because the code needs it
+	// to decide anything.
 	BytesSent atomic.Int64
+
+	// HandshakeBytes and PostHandshakeBytes split BytesSent at the moment the TLS handshake
+	// completes. The split is made by countingConn itself (see markHandshakeDone), flipped
+	// synchronously in the door's own goroutine right after HandshakeContext returns — not by a
+	// gate polling a connected flag on a separate clock. PostHandshakeBytes must be 0 for the
+	// whole life of a replay (G-OBS-5): any byte sent after the handshake, whenever it is sent,
+	// lands here, because the flag that routes it is read by the same object that writes it.
+	HandshakeBytes     atomic.Int64
+	PostHandshakeBytes atomic.Int64
+
+	// MulticastBytesSent is every byte brain has written on the multicast socket. Nothing in
+	// this package writes to it (see Door.runMulticast) — it must be 0 for the whole life of a
+	// replay (G-OBS-5b), the multicast counterpart of PostHandshakeBytes.
+	MulticastBytesSent atomic.Int64
 }
 
 func (s *Stats) StreamStale(now time.Time, staleAfter time.Duration) bool {
@@ -95,16 +110,68 @@ func (d *Door) Run(ctx context.Context) {
 }
 
 // countingConn wraps a net.Conn and counts every byte written to it, so the TAK door's zero/near
-// zero egress claim is a measured fact (Stats.BytesSent), not an assertion about the code.
+// zero egress claim is a measured fact (Stats.BytesSent), not an assertion about the code. It
+// also splits that count into handshake vs. post-handshake bytes (see markHandshakeDone) so
+// G-OBS-5 can assert the post-handshake half is zero without racing a separate clock.
+//
+// The wrapped connection is held in an unexported, non-embedded field (not "net.Conn" promoted
+// by anonymous embedding) specifically so nothing outside this type's own methods — in
+// particular newCountingStreamConn's caller, dialStreamOnce — ever sees a name for it
+// (REVIEW.md finding 2: an embedded field is promoted and reachable as e.g. "cc.Conn", which
+// defeats the whole point of wrapping it just as surely as a surviving "raw" local would).
 type countingConn struct {
-	net.Conn
-	sent *atomic.Int64
+	conn               net.Conn
+	sent               *atomic.Int64 // total, handshake + post-handshake
+	handshakeDone      atomic.Bool
+	handshakeBytes     *atomic.Int64
+	postHandshakeBytes *atomic.Int64
 }
 
+// newCountingStreamConn dials addr and returns only the counting wrapper — the raw net.Conn it
+// dials is local to this function and never escapes it, so dialStreamOnce has no identifier left
+// to reach for that would bypass the counter (REVIEW.md finding 2).
+func newCountingStreamConn(addr string, stats *Stats) (*countingConn, error) {
+	raw, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return &countingConn{
+		conn:               raw,
+		sent:               &stats.BytesSent,
+		handshakeBytes:     &stats.HandshakeBytes,
+		postHandshakeBytes: &stats.PostHandshakeBytes,
+	}, nil
+}
+
+func (c *countingConn) Read(b []byte) (int, error) { return c.conn.Read(b) }
+
 func (c *countingConn) Write(b []byte) (int, error) {
-	n, err := c.Conn.Write(b) // gate-prd1-allow: the one counted write path (Stats.BytesSent)
+	n, err := c.conn.Write(b) // gate-prd1-allow: the one counted write path (Stats.BytesSent)
 	c.sent.Add(int64(n))
+	if c.handshakeDone.Load() {
+		c.postHandshakeBytes.Add(int64(n))
+	} else {
+		c.handshakeBytes.Add(int64(n))
+	}
 	return n, err
+}
+
+func (c *countingConn) Close() error                       { return c.conn.Close() }
+func (c *countingConn) LocalAddr() net.Addr                { return c.conn.LocalAddr() }
+func (c *countingConn) RemoteAddr() net.Addr               { return c.conn.RemoteAddr() }
+func (c *countingConn) SetDeadline(t time.Time) error      { return c.conn.SetDeadline(t) }
+func (c *countingConn) SetReadDeadline(t time.Time) error  { return c.conn.SetReadDeadline(t) }
+func (c *countingConn) SetWriteDeadline(t time.Time) error { return c.conn.SetWriteDeadline(t) }
+
+// markHandshakeDone must be called by the door's own goroutine immediately after
+// HandshakeContext returns, before anything else in that goroutine runs (dialStreamOnce does
+// this). From that point on, every byte Write sees — including one written by a future
+// regression placed anywhere afterwards, however soon — is counted as post-handshake. There is
+// no timing window to race: the flag and the counters it routes into are read and written by
+// this same object's own Write method, never compared against a flag read on a different
+// goroutine's clock (that comparison was REVIEW.md finding 1's race).
+func (c *countingConn) markHandshakeDone() {
+	c.handshakeDone.Store(true)
 }
 
 // runStream connects to the TAK server over TLS with brain's client cert and reads the CoT XML
@@ -128,19 +195,18 @@ func (d *Door) runStream(ctx context.Context) {
 }
 
 func (d *Door) dialStreamOnce(ctx context.Context) {
-	raw, err := net.DialTimeout("tcp", d.cfg.ServerAddr, 10*time.Second)
+	cc, err := newCountingStreamConn(d.cfg.ServerAddr, d.Stats)
 	if err != nil {
 		log.Printf("tak: dial %s: %v", d.cfg.ServerAddr, err)
 		return
 	}
-	cc := &countingConn{Conn: raw, sent: &d.Stats.BytesSent}
 
 	tlsCfg := &tls.Config{InsecureSkipVerify: d.cfg.InsecureSkipTLSVerify}
 	if d.cfg.CertFile != "" {
 		cert, err := tls.LoadX509KeyPair(d.cfg.CertFile, d.cfg.KeyFile)
 		if err != nil {
 			log.Printf("tak: client cert: %v", err)
-			raw.Close()
+			cc.Close()
 			return
 		}
 		tlsCfg.Certificates = []tls.Certificate{cert}
@@ -151,6 +217,7 @@ func (d *Door) dialStreamOnce(ctx context.Context) {
 		conn.Close()
 		return
 	}
+	cc.markHandshakeDone() // must come before anything else this goroutine does post-handshake
 	defer conn.Close()
 	d.Stats.StreamConnected.Store(true)
 
@@ -175,12 +242,74 @@ func (d *Door) emit(raw []byte, kind, name string) {
 	d.Events <- EventOrReject{Raw: raw, SourceKind: kind, SourceName: name}
 }
 
+// countingUDPConn wraps *net.UDPConn so any write-family call on the multicast socket — even one
+// added by a future regression — is counted into Stats.MulticastBytesSent, the same way
+// countingConn counts the TLS stream (REVIEW.md finding 2 / mutant M7). Nothing in runMulticast
+// calls any of these methods today; they exist purely so a regression cannot add one uncounted.
+//
+// The wrapped *net.UDPConn is held in an unexported, non-embedded field for the same reason
+// countingConn holds its net.Conn that way: anonymous embedding would promote it as
+// "conn.UDPConn", a name sitting right there for a future line in runMulticast to reach for,
+// exactly as reachable as the "raw" local REVIEW.md finding 2 flagged (its variant B).
+type countingUDPConn struct {
+	udp  *net.UDPConn
+	sent *atomic.Int64
+}
+
+// newCountingMulticastConn joins the multicast group and returns only the counting wrapper — the
+// raw *net.UDPConn is local to this function and never escapes it, so runMulticast has no
+// identifier left to reach for that would bypass the counter (REVIEW.md finding 2).
+func newCountingMulticastConn(group string, port int, sent *atomic.Int64) (*countingUDPConn, error) {
+	addr := &net.UDPAddr{IP: net.ParseIP(group), Port: port}
+	raw, err := net.ListenMulticastUDP("udp4", nil, addr)
+	if err != nil {
+		return nil, err
+	}
+	return &countingUDPConn{udp: raw, sent: sent}, nil
+}
+
+func (c *countingUDPConn) ReadFromUDP(b []byte) (int, *net.UDPAddr, error) {
+	return c.udp.ReadFromUDP(b)
+}
+
+func (c *countingUDPConn) Close() error { return c.udp.Close() }
+
+func (c *countingUDPConn) Write(b []byte) (int, error) {
+	n, err := c.udp.Write(b) // gate-prd1-allow: counted, see Stats.MulticastBytesSent
+	c.sent.Add(int64(n))
+	return n, err
+}
+
+func (c *countingUDPConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	n, err := c.udp.WriteTo(b, addr) // gate-prd1-allow: counted, see Stats.MulticastBytesSent
+	c.sent.Add(int64(n))
+	return n, err
+}
+
+func (c *countingUDPConn) WriteToUDP(b []byte, addr *net.UDPAddr) (int, error) {
+	n, err := c.udp.WriteToUDP(b, addr) // gate-prd1-allow: counted, see Stats.MulticastBytesSent
+	c.sent.Add(int64(n))
+	return n, err
+}
+
+func (c *countingUDPConn) WriteToUDPAddrPort(b []byte, addr netip.AddrPort) (int, error) {
+	n, err := c.udp.WriteToUDPAddrPort(b, addr) // gate-prd1-allow: counted, see Stats.MulticastBytesSent
+	c.sent.Add(int64(n))
+	return n, err
+}
+
+func (c *countingUDPConn) WriteMsgUDP(b, oob []byte, addr *net.UDPAddr) (int, int, error) {
+	n, oobn, err := c.udp.WriteMsgUDP(b, oob, addr) // gate-prd1-allow: counted, see Stats.MulticastBytesSent
+	c.sent.Add(int64(n))
+	return n, oobn, err
+}
+
 // runMulticast joins the mesh SA group and only ever reads. It never calls WriteTo/WriteToUDP on
-// the socket (silent, per brief item 3 and the design doc §4).
+// the socket (silent, per brief item 3 and the design doc §4) — the socket is wrapped in
+// countingUDPConn specifically so a future regression that did add one could not reach the wire
+// uncounted (G-OBS-5b is the dynamic gate that proves this).
 func (d *Door) runMulticast(ctx context.Context) {
-	group := net.ParseIP(d.cfg.MulticastGroup)
-	addr := &net.UDPAddr{IP: group, Port: d.cfg.MulticastPort}
-	conn, err := net.ListenMulticastUDP("udp4", nil, addr)
+	conn, err := newCountingMulticastConn(d.cfg.MulticastGroup, d.cfg.MulticastPort, &d.Stats.MulticastBytesSent)
 	if err != nil {
 		log.Printf("tak: multicast listen %s:%d: %v", d.cfg.MulticastGroup, d.cfg.MulticastPort, err)
 		return

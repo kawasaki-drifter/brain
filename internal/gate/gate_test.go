@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -191,11 +192,13 @@ func TestGateOBS5_ZeroBytesToServer(t *testing.T) {
 		acceptedCh <- conn
 	}()
 
-	// Wait for the TLS handshake to complete (through the proxy) before taking the baseline —
-	// the handshake itself necessarily sends client->server bytes (ClientHello etc.); what must
-	// be zero is everything AFTER that.
+	// Wait for the TLS handshake to complete before proceeding — no baseline is taken from this
+	// poll (REVIEW.md finding 1: a baseline read from here, compared against a later read, races
+	// a write the door's own goroutine could issue synchronously right after the handshake). The
+	// post-handshake count below comes from countingConn's own handshakeDone-gated counter
+	// instead, which cannot race because it is set and read by the same object, in the door's own
+	// goroutine, with no external clock involved.
 	waitFor(t, 10*time.Second, func() bool { return door.Stats.StreamConnected.Load() })
-	baseline := proxy.ClientToServer.Load()
 
 	var conn net.Conn
 	select {
@@ -223,11 +226,65 @@ func TestGateOBS5_ZeroBytesToServer(t *testing.T) {
 		t.Fatalf("server double: %v", err)
 	}
 
-	after := proxy.ClientToServer.Load()
-	if after != baseline {
-		t.Fatalf("brain sent %d client->server bytes to the TAK server AFTER the handshake across a full replay (baseline=%d, after=%d) — G-OBS-5 requires zero", after-baseline, baseline, after)
+	handshakeBytes := door.Stats.HandshakeBytes.Load()
+	postHandshakeBytes := door.Stats.PostHandshakeBytes.Load()
+	if postHandshakeBytes != 0 {
+		t.Fatalf("brain's own countingConn recorded %d bytes written to the TAK server AFTER the TLS handshake completed, across a full replay — G-OBS-5 requires zero (handshake=%d)", postHandshakeBytes, handshakeBytes)
 	}
-	t.Logf("G-OBS-5: handshake bytes=%d, bytes sent during replay=0, server->client bytes=%d", baseline, proxy.ServerToClient.Load())
+
+	// Cross-check brain's internal split against the external proxy's independent measurement:
+	// the proxy sits outside brain's process and counts every byte that actually crossed the
+	// wire client->server, so the two totals must agree. This catches a bug in the internal
+	// split itself (e.g. a byte silently dropped from both counters) that a product-internal-only
+	// assertion above would miss.
+	if after := proxy.ClientToServer.Load(); after != handshakeBytes+postHandshakeBytes {
+		t.Fatalf("proxy measured %d client->server bytes but door's own handshake+post-handshake counters total %d (handshake=%d, post-handshake=%d) — the split is not accounting for every byte", after, handshakeBytes+postHandshakeBytes, handshakeBytes, postHandshakeBytes)
+	}
+	t.Logf("G-OBS-5: handshake bytes=%d, post-handshake bytes=%d, server->client bytes=%d", handshakeBytes, postHandshakeBytes, proxy.ServerToClient.Load())
+}
+
+// G-OBS-5b: brain sends zero bytes on the multicast socket across a full multicast replay — the
+// dynamic half of REVIEW.md finding 2 (mutant M7): a WriteToUDP call added to runMulticast must
+// turn this gate RED, the same way a post-handshake Write turns G-OBS-5 RED. Measured from
+// brain's own countingUDPConn (door.go) — there is no local proxy standing in front of a UDP
+// socket the way ByteCountingProxy fronts the TCP/TLS stream, so this is the product's own
+// counter, cross-checked by the fact that the test fails if even one byte of any write-family
+// call lands on the wrapped socket.
+func TestGateOBS5b_ZeroBytesOnMulticast(t *testing.T) {
+	events := readPatrolEvents(t)
+
+	randN++
+	group := fmt.Sprintf("239.255.60.%d", 10+randN%240)
+	port := 29000 + randN
+
+	door := tak.New(tak.Config{MulticastGroup: group, MulticastPort: port})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go door.Run(ctx)
+
+	waitFor(t, 10*time.Second, func() bool { return door.Stats.MulticastListening.Load() })
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- testharness.ReplayToMulticast(ctx, group, port, events, 1000) }()
+
+	drained := 0
+	deadline := time.After(10 * time.Second)
+	for drained < len(events) {
+		select {
+		case <-door.Events:
+			drained++
+		case <-deadline:
+			t.Fatalf("only drained %d/%d multicast events before deadline", drained, len(events))
+		}
+	}
+	if err := <-serveErr; err != nil {
+		t.Fatalf("multicast replay: %v", err)
+	}
+
+	if sent := door.Stats.MulticastBytesSent.Load(); sent != 0 {
+		t.Fatalf("brain sent %d bytes on the multicast socket across a full replay — G-OBS-5b requires zero", sent)
+	}
+	t.Logf("G-OBS-5b: multicast bytes sent=0, group=%s:%d, events=%d", group, port, len(events))
 }
 
 // G-EV-3: the seal key tag and access group in use are brain's; "superconductor", "scd",

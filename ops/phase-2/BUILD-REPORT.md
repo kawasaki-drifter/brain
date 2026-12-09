@@ -72,10 +72,12 @@ SE unavailable: ... needs the keychain access-group entitlement ... falling back
 
 3. **`nerdctl.lima` (as named in CLAUDE.md) does not work on this machine; `colima nerdctl --`
    does.** `nerdctl.lima` shells into a Lima instance named `default`, which does not exist here —
-   colima's own instance is named `colima` (`~/.colima/_lima/colima`), and the plain `nerdctl`
-   binary inside it defaults to a rootless mode colima's containerd (root-owned, group `dave`) does
-   not support. `colima nerdctl -- <args>` is colima's own wrapper and is what `scripts/testbed-up.sh`
-   /`testbed-down.sh` use. This is an environment-configuration fact, not a brain design choice; I
+   colima's own instance is named `default` too (`colima list` shows profile `default`, socket
+   `~/.colima/default/containerd.sock`), but the plain `nerdctl` binary defaults to a rootless mode
+   colima's containerd (root-owned, group `dave`) does not support. `colima nerdctl -- <args>` is
+   colima's own wrapper and is what `scripts/testbed-up.sh`/`testbed-down.sh` use — it does not
+   depend on knowing the Lima instance's name, so it works regardless. This is an
+   environment-configuration fact, not a brain design choice; I
    did not touch colima's or lima's configuration, no `sudo`, no `launchctl`.
 
 4. **The OpenTAKServer silent-client question is NOT answered this phase.** I pulled and ran the

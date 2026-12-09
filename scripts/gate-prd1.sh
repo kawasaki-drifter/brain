@@ -10,10 +10,11 @@
 # PLUS the interface audit: internal/door/kafka.Door.Run only calls kgo.NewClient with Consume*
 # options and PollFetches/EachRecord — never kgo.Record{} or (*kgo.Client).Produce/ProduceSync,
 # which this script also asserts by name. internal/door/tak.Door's TLS connection is wrapped in
-# countingConn (door.go) specifically so no byte can reach the wire uncounted; gate test
-# TestGateOBS5_ZeroBytesToServer (internal/gate) is the dynamic half of this audit — it proves
-# zero bytes cross after the handshake, not just that the suspicious call is absent from the
-# source text.
+# countingConn, and its multicast socket in countingUDPConn (door.go), specifically so no byte
+# can reach either wire uncounted; gate tests TestGateOBS5_ZeroBytesToServer and
+# TestGateOBS5b_ZeroBytesOnMulticast (internal/gate) are the dynamic half of this audit — they
+# prove zero bytes cross after the handshake / on the multicast socket, not just that the
+# suspicious call is absent from the source text.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -40,11 +41,17 @@ for pat in 'ToCoTXML' 'xml\.Marshal.*cotEvent' 'WriteCoT'; do
 	fi
 done
 
-# internal/door/tak must never call Write on its TLS connection outside countingConn's own
-# Write method (that one Write call IS counted and is what the dynamic gate measures).
-hits=$(grep -rnE '\.Write\(' internal/door/tak --include='*.go' 2>/dev/null | grep -v '_test\.go' | grep -v 'gate-prd1-allow' || true)
+# Any write-family call on a network connection anywhere under internal/door/** must be one of
+# the counted, gate-prd1-allow-marked paths (countingConn.Write for the TLS stream,
+# countingUDPConn's write-family methods for the multicast socket) or absent entirely. This
+# covers TCP/TLS Write, every UDP write variant (WriteTo/WriteToUDP/WriteMsgUDP/
+# WriteToUDPAddrPort/WriteMsgUDPAddrPort), and any Send*/Produce* call — REVIEW.md finding 2
+# (mutant M7): the old check only matched the literal substring '.Write(', so '.WriteToUDP('
+# added to the multicast listener passed silently. internal/door/kafka is covered by this same
+# scan (in addition to the Kafka-specific patterns above).
+hits=$(grep -rnE '\.(Write|WriteTo|WriteToUDP|WriteMsgUDP|WriteToUDPAddrPort|WriteMsgUDPAddrPort|Send[A-Za-z]*|Produce[A-Za-z]*)\(' internal/door --include='*.go' 2>/dev/null | grep -v '_test\.go' | grep -v 'gate-prd1-allow' || true)
 if [ -n "$hits" ]; then
-	echo "gate-prd1: FAIL — a Write call exists in the TAK door outside countingConn:" >&2
+	echo "gate-prd1: FAIL — a write-family call exists on a door network connection outside the counted/allow-marked path:" >&2
 	echo "$hits" >&2
 	fail=1
 fi
