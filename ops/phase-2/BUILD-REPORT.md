@@ -199,3 +199,154 @@ independently, but I wanted to know the gates were real before reporting them gr
   the dynamic `TestGateOBS5_ZeroBytesToServer` proxy measurement (which catches what a build-tag
   audit alone would not: an actual transmitted byte) to be the stronger pairing for the time
   available, over writing a separate static-analysis pass.
+
+## Rounds 2–3 (fix brief from `REVIEW.md`, round 2 `VERDICT: FAIL`)
+
+Round 2's fixes were produced but never committed (the session was killed by the 600s
+background-task ceiling mid-Fix-3); round 3's brief (`ops/phase-2/BRIEF-R3.md`) required
+everything to run in the foreground with a commit after each fix. Commit `f8738a7` carries Fix 1
+and Fix 2 together (see below for why); this section is Fix 3 and the honest state of Fix 2's
+residual.
+
+### Fix 1 — round-2 work committed
+
+`internal/door/tak/door.go`, `internal/gate/gate_test.go`, `scripts/gate-prd1.sh`, `CLAUDE.md`,
+`services/inference/loadout.go` (colima profile name, `BRAIN_LOADOUT`/`~/.brain/loadout.json`
+corrections) were sitting uncommitted in the working tree when this round started, already
+including round 2's G-OBS-5 handshake-split counter (`HandshakeBytes`/`PostHandshakeBytes`,
+`markHandshakeDone`) and a first pass at Fix 2 (`countingUDPConn`). `make gate-phase2` was clean
+before any of this round's own changes, confirming round 2's work was sound — it just needed to
+land. Committed together with Fix 2 below because testing Fix 2 (next section) found round 2's
+`countingUDPConn` still had REVIEW.md finding 2's exact bug, so there was never a "round-2-only,
+pre-Fix-2" state worth a separate commit on its own — committing it uncorrected and then
+immediately re-fixing it in a second commit would have put a known-broken gate on the branch,
+however briefly.
+
+### Fix 2 — raw-socket bypass (REVIEW.md round 2, finding 2)
+
+**The round-2 `countingUDPConn` fix, as found at the start of this round, did not actually close
+the bypass.** It added the wrapper type but still assigned the raw `*net.UDPConn` to a locally
+named `raw` before constructing it (`raw, err := net.ListenMulticastUDP(...)`; `conn :=
+&countingUDPConn{UDPConn: raw, ...}`) — `raw` stayed in scope for the rest of `runMulticast`,
+unchanged from what REVIEW.md's variant B described. Confirmed by writing the reviewer's exact
+variant B (`var pc net.PacketConn = raw; pc.WriteTo([]byte("VARIANT-B-MUTANT"), addr)`) into a
+throwaway worktree right after the wrap: it compiled, wrote 16 bytes to the real socket
+(`wrote n=16 err=<nil>`), and `TestGateOBS5b_ZeroBytesOnMulticast` still reported `multicast bytes
+sent=0` — **PASS when it should have been RED.** The dynamic gate added this round does not, on
+its own, prove the bypass is closed; it has to be checked against the specific mutant each time.
+
+Root cause, confirmed by reading the type: `countingUDPConn` (and `countingConn` on the TLS side)
+anonymously embedded the raw connection type (`*net.UDPConn` / `net.Conn`), which Go promotes as a
+same-named field (`conn.UDPConn`, `cc.Conn`) — reachable from the wrapper itself, not just from a
+local variable. Removing the local `raw` alone (the brief's literal suggestion, "a small
+constructor...that returns only the wrapped value") would still have left this promoted-field
+path open from inside `runMulticast`/`dialStreamOnce`, since `conn`/`cc` are legitimately in scope
+there.
+
+**Fix actually applied:** both wrapper types now hold the raw connection in an unexported,
+non-embedded field (`countingUDPConn.udp`, `countingConn.conn`), with every method the rest of the
+package needs (`Read`, `Close`, `LocalAddr`, etc. for the TLS side; `ReadFromUDP`, `Close` for the
+UDP side) implemented as explicit one-line forwards. `newCountingStreamConn(addr, stats)` and
+`newCountingMulticastConn(group, port, sent)` each open the socket and return only the wrapper;
+`raw` is local to the constructor and never appears in `dialStreamOnce` or `runMulticast` at all
+any more.
+
+Verified in a throwaway worktree (`git worktree add -d`, `git apply` the committed diff, removed
+after):
+
+| Mutant | Where | Result |
+|---|---|---|
+| M1: `conn.Write(...)` right after `StreamConnected.Store(true)` | `dialStreamOnce` | RED — `brain's own countingConn recorded 31 bytes written ... AFTER the TLS handshake` |
+| Variant A: the same write from a separate goroutine, 300ms delayed | `dialStreamOnce` | RED — `recorded 38 bytes ... AFTER the TLS handshake` (confirms no timing window, not just a narrower one) |
+| M7: `conn.WriteToUDP(...)` right after the multicast listener starts | `runMulticast` | RED on both gates — dynamic: `brain sent 9 bytes on the multicast socket`; static: `gate-prd1: FAIL ... conn.WriteToUDP(...)` |
+| Variant B, exactly as REVIEW.md wrote it (`var pc net.PacketConn = raw; pc.WriteTo(...)`) | `runMulticast` | **No longer expressible** — `raw` in that scope is now the received-datagram `[]byte` copy (`raw := append([]byte(nil), buf[:n]...)`), a type error if used as a `net.PacketConn`. There is no socket-typed `raw`/`addr` identifier left in the function at all. |
+| TLS-side analogue of variant B (reviewer's "the analogous raw-write on the TLS side") | `dialStreamOnce` | Same: no raw `net.Conn` identifier exists in that scope post-fix; nothing to write it through |
+
+**Residual, disclosed rather than hidden:** same-package code can still reach a wrapper's private
+field directly — e.g. `conn.udp.WriteTo(...)` instead of the no-longer-available `raw.WriteTo(...)`.
+I tested this on the multicast side: it compiles (same package, so the unexported field is
+visible) and the gate stays GREEN (0 reported, bytes actually sent). On the TLS side the
+equivalent (`cc.conn.Write(...)`) does get caught, but only incidentally — it corrupts the live
+TLS record stream and the test fails on a protocol error, not because of the byte count — the same
+"incidental, not by design" caveat REVIEW.md's finding 2 raised about the old static grep. This is
+a Go language limit, not a design miss: unexported fields carry no protection against code in
+their own package, exported or not, so no struct shape closes it. What the fix above does close is
+the real, specific thing REVIEW.md's variant B exploited — an ordinary, innocuously-named local
+variable sitting in scope from normal control flow that a future line might reach for by accident.
+Deliberately reaching into a wrapper's own private field is a different, much less likely class of
+mistake; closing it completely is not possible within one Go package and is flagged here as a
+known boundary rather than pursued further this round.
+
+### Fix 3 — silent-client finding (timeboxed)
+
+Round 2 established (FreeTAKServer, container `brain-fts`): a silent client is disconnected
+cleanly about every 60s and brain's door reconnects automatically. Open question: does brain keep
+receiving events across those cycles? Round 2's attempt failed outright — FreeTAKServer's CoT
+input parser rejected the replayer's XML with a `multiEvent` tag-mismatch error before any data
+could flow.
+
+The round-2 `brain-fts` container was gone at the start of this round (torn down by the round-2
+reviewer per their own cleanup note) and a stray `cmd/replay`/`braind`/poll-loop trio from this
+round's own earlier, now-compacted context was found still running in the background — a direct
+instance of the failure mode BRIEF-R3.md exists to prevent. Killed it first (`pid 39547` and its
+child), then started a fresh `brain-fts` (same image, new host ports `18087`/`18089`/`18080`/
+`19024` to avoid any collision with the pre-existing, untouched `fts` container) and fresh certs
+signed by the container's own freshly-generated CA.
+
+**Attempt 1 (brief's option 1 — a second, sending test client on the streaming port, the way ATAK
+devices behave):** wrote a throwaway Go program (`cmd/tlssend`, deleted before this commit, never
+part of product code) that dials the streaming port 18089 with its own client cert signed by the
+same CA and writes CoT events directly, the way a device submitting its own SA over the
+subscribe/stream port would. Ran it for 220s alongside `braind`: the sender logged 41/41 events
+written with no reconnects of its own; brain's own stream disconnected/reconnected 3 times in that
+window (handshake-byte jumps at roughly 60s intervals, one explicit `connected:false` sample).
+`events_in` stayed at `0` for all 3 cycles. **Result: events submitted this way do not reach
+brain, with or without a disconnect in between.**
+
+**Attempt 2 (brief's option 1, retried via the dedicated CoT-input port, no code changes):** ran
+the unmodified `cmd/replay -tak-addr 127.0.0.1:18087 -speed 4` (122 events, ~4x realtime, ~225s)
+against the fresh container. Unlike round 2, this run completed cleanly — `replay: done`, no
+`multiEvent` error — strongly suggesting round 2's parser error was provoked by sending events
+too fast/batched (or by reusing a container already in a bad parser state) rather than by the XML
+shape itself; brief's option 2 ("adjust the replayer's framing") turned out not to be needed.
+Brain's stream disconnected/reconnected 3 times during the 225s run (same ~60s cadence). All 122
+events were accepted by the server (`client has connected: BRAIN-TEST-BRAVO2` — the server logs
+confirm it parsed and registered the submitter using brain's own synthetic patrol UID, not a
+generic error). **`events_in` stayed at `0` for all 3 cycles again.**
+
+**What the container's own log suggests, offered as a lead rather than a conclusion:** every
+accepted submission triggers `FreeTAKServer` to attempt pushing a notification to its tracked
+subscribers by the identity the submitter announced (`client has connected: BRAIN-TEST-BRAVO2`,
+`failed to send message to connection:...`). Brain's door never submits anything of its own — it
+is silent by design (CLAUDE.md rule 3) — so it never announces an identity for the server to track
+as a subscriber. If this server's distribution model keys off a client's self-announced identity
+rather than broadcasting to every open streaming connection, a receive-only client may be
+structurally invisible to it, independent of any disconnect/reconnect behaviour. I did not chase
+this further inside the timebox; it is a plausible mechanism, not a confirmed root cause.
+
+**Net for Fix 3, both attempts, numbers in one place:**
+
+| Attempt | Sent | Brain `events_in` | Disconnect cycles observed | Gap |
+|---|---|---|---|---|
+| Direct TLS stream-port sender | 41 | 0 | 3 | 41/41 |
+| CoT-input port, realistic pacing | 122 | 0 | 3 | 122/122 |
+
+Like round 1 (OpenTAKServer, process crash-looped, port never opened) and round 2 (FreeTAKServer,
+parser rejected the batched replay outright), this round could not close the "does brain keep
+receiving across a silent-client disconnect cycle" question either — it narrowed it from "could
+not get CoT to flow at all" to "CoT flows into the server cleanly but does not visibly reach
+brain's subscription, for a reason that looks structural rather than connection-timing-related."
+**Flagged as a phase-3 follow-up**, per the brief's instruction not to redesign the door this
+round: either get a TAK server config/image confirmed to broadcast to anonymous/receive-only
+streaming subscribers, or confirm with FreeTAKServer's own docs/maintainers whether a silent
+client is ever eligible to receive broadcast traffic at all, before concluding anything about
+brain's own code.
+
+`brain-fts` is left running (container `ef64302a87da`, ports `18080`/`18087`/`18089`/`19024`) for
+the reviewer. The pre-existing, unrelated `fts` container was not started, stopped, or touched.
+
+### Gate state after rounds 2–3
+
+`make gate-phase2`: ALL GREEN (`go build`, `go vet`, `GOFLAGS=-mod=vendor GOPROXY=off go build`,
+`gate-iso1`, `gate-prd1`, and the gate test suite including the new `G-OBS-5b`). `git status` is
+clean on `phase-2` apart from `ops/phase-2/STATUS`, which the driver script owns.
