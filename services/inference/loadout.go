@@ -84,6 +84,13 @@ type Loadout struct {
 	// video.Door still pulls and decodes KLV; it just has nothing to run tracking/geo-registration
 	// on) — the same honest-absence posture as ASR.
 	Detect *DetectArtifacts `json:"detect,omitempty"`
+	// VLM pins the fusion engine's keyframe-description model (phase-5 brief, Part B item 3): an
+	// Ollama tag plus the digest its manifest attests — the same (name, digest) shape
+	// LoadoutEntry already uses for a chat model, not a PinnedArtifact (there is no local file to
+	// pin; Ollama's own store resolves the tag to a blob, exactly as LoadManifest's own comment
+	// on OllamaTag says). Optional: a loadout without it means keyframe description never runs
+	// (internal/fuse.Engine.VLM stays nil) — the same honest-absence posture ASR/Detect take.
+	VLM *VLMArtifact `json:"vlm,omitempty"`
 	// LineagePolicy governs how the policy-aware census (scripts/lineage.sh, docs/design/magazine.md §3)
 	// judges a SELECTED entry's declared lineage: "allied-only" (default, absent = this — the
 	// 2026-09-19 full-lineage rule, docs/00 §3, unchanged) or "operator-chosen", which lets a grade-C
@@ -235,6 +242,37 @@ func LoadDetectArtifacts(path string) (*DetectArtifacts, error) {
 		}
 	}
 	return lo.Detect, nil
+}
+
+// VLMArtifact pins the fusion engine's keyframe-description model: the Ollama tag and the
+// manifest digest attested for it.
+type VLMArtifact struct {
+	OllamaTag string `json:"ollama_tag"`
+	Digest    string `json:"digest"`
+}
+
+// LoadVLMArtifact mirrors LoadASRArtifact exactly (absence is a provisioning choice; a present
+// block must be complete) for the VLM's (tag, digest) pin.
+func LoadVLMArtifact(path string) (*VLMArtifact, error) {
+	raw, err := artefact.ReadWhole(path, artefact.ControlFileMax)
+	if err != nil {
+		return nil, fmt.Errorf("inference: reading loadout %q: %w", path, err)
+	}
+	var lo Loadout
+	if err := json.Unmarshal(raw, &lo); err != nil {
+		return nil, fmt.Errorf("inference: loadout %q is not JSON: %w", path, err)
+	}
+	if lo.VLM == nil {
+		return nil, nil
+	}
+	if lo.VLM.OllamaTag == "" {
+		return nil, fmt.Errorf("inference: loadout %q vlm has no ollama_tag", path)
+	}
+	if lo.VLM.Digest == "" {
+		return nil, fmt.Errorf("inference: loadout %q vlm has no digest — a pin with no digest "+
+			"attests nothing (docs/04 #6: verifying nothing is not verification)", path)
+	}
+	return lo.VLM, nil
 }
 
 // LoadEntailArtifacts reads the loadout at path and returns its entail block, or (nil, nil) when the
