@@ -1,0 +1,2829 @@
+{
+  "StreamID": "patrol-1",
+  "FPS": 5,
+  "Width": 1920,
+  "Height": 1080,
+  "GroundElevM": 90,
+  "Frames": [
+    {
+      "Frame": 0,
+      "PTSMillis": 0,
+      "Pose": {
+        "PTSMillis": 0,
+        "PlatformHeadingDeg": 290,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994084398862434,
+        "SensorLon": -1.8034213141072286,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.001200000000004,
+          "Lon": -1.8028799999999983,
+          "CX": 388.67739735742043,
+          "CY": 425.4084469017415,
+          "W": 9.547112264752434,
+          "H": 9.241604672280356,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999016541496346,
+          "Lon": -1.7967872183667695,
+          "CX": 1630.3755308807495,
+          "CY": 515.4934817160157,
+          "W": 10.134326805439532,
+          "H": 9.810028347665469,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 1,
+      "PTSMillis": 200,
+      "Pose": {
+        "PTSMillis": 200,
+        "PlatformHeadingDeg": 290.6779661016949,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994110289502146,
+        "SensorLon": -1.803532299563318,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.0011593220339,
+          "Lon": -1.8027823728813543,
+          "CX": 402.301162182835,
+          "CY": 433.0066068031501,
+          "W": 9.597489483823376,
+          "H": 9.29036982034103,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99905993132685,
+          "Lon": -1.7968848454854134,
+          "CX": 1606.5009626443311,
+          "CY": 512.7830261728577,
+          "W": 10.116985349583151,
+          "H": 9.793241818396492,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 2,
+      "PTSMillis": 400,
+      "Pose": {
+        "PTSMillis": 400,
+        "PlatformHeadingDeg": 291.35593220338984,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.9941370047727,
+        "SensorLon": -1.8036427904546621,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.0011186440678,
+          "Lon": -1.8026847457627102,
+          "CX": 416.45345186215155,
+          "CY": 440.4562555412105,
+          "W": 9.646732744798976,
+          "H": 9.33803729696541,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99910332115736,
+          "Lon": -1.7969824726040575,
+          "CX": 1582.720453933896,
+          "CY": 510.20058392981906,
+          "W": 10.100443729916535,
+          "H": 9.777229530559207,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 3,
+      "PTSMillis": 600,
+      "Pose": {
+        "PTSMillis": 600,
+        "PlatformHeadingDeg": 292.03389830508473,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994164540933646,
+        "SensorLon": -1.803752771311197,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.0010779661017,
+          "Lon": -1.802587118644066,
+          "CX": 431.1303388350468,
+          "CY": 447.74443466963834,
+          "W": 9.694764878194714,
+          "H": 9.384532402092486,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999146710987866,
+          "Lon": -1.7970800997227017,
+          "CX": 1559.0298480546314,
+          "CY": 507.74553672559074,
+          "W": 10.084700793022563,
+          "H": 9.761990367645842,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 4,
+      "PTSMillis": 800,
+      "Pose": {
+        "PTSMillis": 800,
+        "PlatformHeadingDeg": 292.7118644067797,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99419289412957,
+        "SensorLon": -1.8038622267342699,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00103728813559,
+          "Lon": -1.8024894915254221,
+          "CX": 446.3265935650245,
+          "CY": 454.8579924980638,
+          "W": 9.741508357724886,
+          "H": 9.429780090277692,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999190100818375,
+          "Lon": -1.7971777268413458,
+          "CX": 1535.425087173613,
+          "CY": 505.41729449525906,
+          "W": 10.069755404011508,
+          "H": 9.747523231083141,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 5,
+      "PTSMillis": 1000,
+      "Pose": {
+        "PTSMillis": 1000,
+        "PlatformHeadingDeg": 293.3898305084746,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.9942220603907,
+        "SensorLon": -1.8039711413987949,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000996610169494,
+          "Lon": -1.802391864406778,
+          "CX": 462.03561863468633,
+          "CY": 461.7836302007332,
+          "W": 9.786885568158064,
+          "H": 9.473705229977007,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999233490648884,
+          "Lon": -1.7972753539599897,
+          "CX": 1511.9022069175032,
+          "CY": 503.2152964441535,
+          "W": 10.05560645760287,
+          "H": 9.733827050959581,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 6,
+      "PTSMillis": 1200,
+      "Pose": {
+        "PTSMillis": 1200,
+        "PlatformHeadingDeg": 294.06779661016947,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99425203563339,
+        "SensorLon": -1.8040795000553995,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00095593220339,
+          "Lon": -1.8022942372881339,
+          "CX": 478.2493872865654,
+          "CY": 468.5079522933608,
+          "W": 9.830819089094351,
+          "H": 9.516232878243333,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99927688047939,
+          "Lon": -1.7973729810786339,
+          "CX": 1488.4573311346621,
+          "CY": 501.13901202847984,
+          "W": 10.042252888411223,
+          "H": 9.720900795982066,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 7,
+      "PTSMillis": 1400,
+      "Pose": {
+        "PTSMillis": 1400,
+        "PlatformHeadingDeg": 294.7457627118644,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994282815660746,
+        "SensorLon": -1.8041872875325584,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00091525423729,
+          "Lon": -1.8021966101694897,
+          "CX": 494.9583875390353,
+          "CY": 475.01752135851115,
+          "W": 9.873231993478901,
+          "H": 9.557288569687579,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.9993202703099,
+          "Lon": -1.797470608197278,
+          "CX": 1465.0866668503247,
+          "CY": 499.18794187337636,
+          "W": 10.029693680626218,
+          "H": 9.708743482846183,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 8,
+      "PTSMillis": 1600,
+      "Pose": {
+        "PTSMillis": 1600,
+        "PlatformHeadingDeg": 295.42372881355936,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99431439616319,
+        "SensorLon": -1.8042944887387184,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00087457627119,
+          "Lon": -1.8020989830508458,
+          "CX": 512.1515730468045,
+          "CY": 481.29891680544984,
+          "W": 9.914048159262244,
+          "H": 9.596798618165854,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99936366014041,
+          "Lon": -1.797568235315922,
+          "CX": 1441.7864993671967,
+          "CY": 497.36161861331254,
+          "W": 10.017927876984297,
+          "H": 9.697354184920801,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 9,
+      "PTSMillis": 1800,
+      "Pose": {
+        "PTSMillis": 1800,
+        "PlatformHeadingDeg": 296.10169491525426,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994346772719084,
+        "SensorLon": -1.804401088664412,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00083389830509,
+          "Lon": -1.8020013559322017,
+          "CX": 529.8163218944369,
+          "CY": 487.3387973658336,
+          "W": 9.953192592311371,
+          "H": 9.634690429357411,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99940704997092,
+          "Lon": -1.797665862434566,
+          "CX": 1418.5531875300524,
+          "CY": 495.65960767813846,
+          "W": 10.006954587177221,
+          "H": 9.686732040387552,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 10,
+      "PTSMillis": 2000,
+      "Pose": {
+        "PTSMillis": 2000,
+        "PlatformHeadingDeg": 296.77966101694915,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.9943799407953,
+        "SensorLon": -1.804507072384357,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000793220338984,
+          "Lon": -1.8019037288135575,
+          "CX": 547.9384045167209,
+          "CY": 493.12396696218485,
+          "W": 9.990591758525534,
+          "H": 9.670892822252718,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99945043980143,
+          "Lon": -1.7977634895532102,
+          "CX": 1395.383159114209,
+          "CY": 494.08150801274945,
+          "W": 9.99677299561579,
+          "H": 9.676876259756087,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 11,
+      "PTSMillis": 2200,
+      "Pose": {
+        "PTSMillis": 2200,
+        "PlatformHeadingDeg": 297.45762711864404,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99441389574791,
+        "SensorLon": -1.804612425059549,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00075254237289,
+          "Lon": -1.8018061016949136,
+          "CX": 566.5019619133592,
+          "CY": 498.6414434922446,
+          "W": 10.026173922790141,
+          "H": 9.70533635726086,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99949382963194,
+          "Lon": -1.797861116671854,
+          "CX": 1372.2729063676313,
+          "CY": 492.62695275871977,
+          "W": 9.987382368728062,
+          "H": 9.667786132928764,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 12,
+      "PTSMillis": 2400,
+      "Pose": {
+        "PTSMillis": 2400,
+        "PlatformHeadingDeg": 298.135593220339,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99444863282282,
+        "SensorLon": -1.8047171319393365,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00071186440678,
+          "Lon": -1.8017084745762695,
+          "CX": 585.4894952689367,
+          "CY": 503.87852999271706,
+          "W": 10.059869492189213,
+          "H": 9.73795366843916,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99953721946245,
+          "Lon": -1.7979587437904982,
+          "CX": 1349.2189816559035,
+          "CY": 491.29560987922787,
+          "W": 9.978782061668538,
+          "H": 9.659461035695145,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 13,
+      "PTSMillis": 2600,
+      "Pose": {
+        "PTSMillis": 2600,
+        "PlatformHeadingDeg": 298.81355932203394,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994484147156406,
+        "SensorLon": -1.804821178363487,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00067118644068,
+          "Lon": -1.8016108474576253,
+          "CX": 604.8818679995446,
+          "CY": 508.8228875558656,
+          "W": 10.09161136062353,
+          "H": 9.768679797083578,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999580609292956,
+          "Lon": -1.7980563709091424,
+          "CX": 1326.2179932307706,
+          "CY": 490.08718274828414,
+          "W": 9.970971524571311,
+          "H": 9.651900435785032,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 14,
+      "PTSMillis": 2800,
+      "Pose": {
+        "PTSMillis": 2800,
+        "PlatformHeadingDeg": 299.49152542372883,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99452043377623,
+        "SensorLon": -1.8049245497642408,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00063050847458,
+          "Lon": -1.8015132203389814,
+          "CX": 624.6583211405753,
+          "CY": 513.4626093175655,
+          "W": 10.121335251932823,
+          "H": 9.797452523870975,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99962399912346,
+          "Lon": -1.7981539980277863,
+          "CX": 1303.266601096772,
+          "CY": 489.0014106995412,
+          "W": 9.963950308314233,
+          "H": 9.64510389844818,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 15,
+      "PTSMillis": 3000,
+      "Pose": {
+        "PTSMillis": 3000,
+        "PlatformHeadingDeg": 300.1694915254237,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99455748760173,
+        "SensorLon": -1.8050272316683487,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000589830508474,
+          "Lon": -1.8014155932203373,
+          "CX": 644.7965028365257,
+          "CY": 517.7862947590488,
+          "W": 10.148980058419442,
+          "H": 9.824212696550022,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99966738895397,
+          "Lon": -1.7982516251464304,
+          "CX": 1280.3615129764648,
+          "CY": 488.0380695438344,
+          "W": 9.95771806985123,
+          "H": 9.639071091615994,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 16,
+      "PTSMillis": 3200,
+      "Pose": {
+        "PTSMillis": 3200,
+        "PlatformHeadingDeg": 300.8474576271186,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99459530344493,
+        "SensorLon": -1.8051292096990998,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000549152542376,
+          "Lon": -1.8013179661016931,
+          "CX": 665.2725124904928,
+          "CY": 521.7831234785699,
+          "W": 10.1744881713879,
+          "H": 9.848904549903489,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999710778784475,
+          "Lon": -1.7983492522650746,
+          "CX": 1257.4994803649472,
+          "CY": 487.19697205795063,
+          "W": 9.952274577126808,
+          "H": 9.633801790658751,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 17,
+      "PTSMillis": 3400,
+      "Pose": {
+        "PTSMillis": 3400,
+        "PlatformHeadingDeg": 301.52542372881356,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994633876011136,
+        "SensorLon": -1.8052304695783343,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00050847457627,
+          "Lon": -1.8012203389830492,
+          "CX": 686.0609599588716,
+          "CY": 525.4429276006722,
+          "W": 10.197805800621385,
+          "H": 9.871476015001502,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999754168614984,
+          "Lon": -1.7984468793837185,
+          "CX": 1234.677294649114,
+          "CY": 486.4779684389693,
+          "W": 9.947619713534293,
+          "H": 9.629295882701197,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 18,
+      "PTSMillis": 3600,
+      "Pose": {
+        "PTSMillis": 3600,
+        "PlatformHeadingDeg": 302.2033898305085,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99467319989974,
+        "SensorLon": -1.8053309971284417,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000467796610174,
+          "Lon": -1.801122711864405,
+          "CX": 707.1350399043663,
+          "CY": 528.7562619096627,
+          "W": 10.218883279385961,
+          "H": 9.891879014445614,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99979755844549,
+          "Lon": -1.7985445065023626,
+          "CX": 1211.891783318686,
+          "CY": 485.8809467475656,
+          "W": 9.943753482067304,
+          "H": 9.625553370641153,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 19,
+      "PTSMillis": 3800,
+      "Pose": {
+        "PTSMillis": 3800,
+        "PlatformHeadingDeg": 302.8813559322034,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.9947132696049,
+        "SensorLon": -1.8054307782743466,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00042711864407,
+          "Lon": -1.801025084745761,
+          "CX": 728.466621173647,
+          "CY": 531.7144707999753,
+          "W": 10.237675351727537,
+          "H": 9.910069740472258,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.999840948276,
+          "Lon": -1.7986421336210068,
+          "CX": 1189.1398062147912,
+          "CY": 485.4058333153245,
+          "W": 9.940676009000999,
+          "H": 9.62257437671297,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 20,
+      "PTSMillis": 4000,
+      "Pose": {
+        "PTSMillis": 4000,
+        "PlatformHeadingDeg": 303.5593220338983,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.9947540795164,
+        "SensorLon": -1.8055297990454797,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00038644067797,
+          "Lon": -1.800927457627117,
+          "CX": 750.0263507933992,
+          "CY": 534.3097511409129,
+          "W": 10.254141438930063,
+          "H": 9.926008912884303,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99988433810651,
+          "Lon": -1.7987397607396507,
+          "CX": 1166.418251854095,
+          "CY": 485.0525931461331,
+          "W": 9.938387547295786,
+          "H": 9.620359145782322,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 21,
+      "PTSMillis": 4200,
+      "Pose": {
+        "PTSMillis": 4200,
+        "PlatformHeadingDeg": 304.2372881355932,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994795623920325,
+        "SensorLon": -1.8056280455777327,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000345762711866,
+          "Lon": -1.800829830508473,
+          "CX": 771.7837718929155,
+          "CY": 536.5352101739185,
+          "W": 10.268245882138658,
+          "H": 9.939662013910223,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99992772793702,
+          "Lon": -1.7988373878582948,
+          "CX": 1143.724033779422,
+          "CY": 484.8212302894077,
+          "W": 9.936888479577396,
+          "H": 9.618908048230923,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 22,
+      "PTSMillis": 4400,
+      "Pose": {
+        "PTSMillis": 4400,
+        "PlatformHeadingDeg": 304.91525423728814,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994837896999975,
+        "SensorLon": -1.8057255041154008,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00030508474576,
+          "Lon": -1.8007322033898288,
+          "CX": 793.7074545792931,
+          "CY": 538.3849176036581,
+          "W": 10.279958158357623,
+          "H": 9.95099949729018,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 50.99997111776753,
+          "Lon": -1.798935014976939,
+          "CX": 1121.0540869699184,
+          "CY": 484.71178821029997,
+          "W": 9.936179320853936,
+          "H": 9.618221582586612,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 23,
+      "PTSMillis": 4600,
+      "Pose": {
+        "PTSMillis": 4600,
+        "PlatformHeadingDeg": 305.5932203389831,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994880892836605,
+        "SensorLon": -1.8058221610131073,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000264406779664,
+          "Lon": -1.8006345762711848,
+          "CX": 815.7651385115881,
+          "CY": 539.853951102922,
+          "W": 10.289253067263916,
+          "H": 9.959996969111472,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00001450759804,
+          "Lon": -1.799032642095583,
+          "CX": 1098.4053642631243,
+          "CY": 484.72435013629416,
+          "W": 9.936260720834056,
+          "H": 9.618300377767367,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 24,
+      "PTSMillis": 4800,
+      "Pose": {
+        "PTSMillis": 4800,
+        "PlatformHeadingDeg": 306.271186440678,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.994924605410276,
+        "SensorLon": -1.8059180027377155,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00022372881356,
+          "Lon": -1.8005369491525407,
+          "CX": 837.9238856813566,
+          "CY": 540.9384345481257,
+          "W": 10.296110886676091,
+          "H": 9.966635338302458,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00005789742855,
+          "Lon": -1.799130269214227,
+          "CX": 1075.7748328093517,
+          "CY": 484.8590393972022,
+          "W": 9.937133465953861,
+          "H": 9.61914519504334,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 25,
+      "PTSMillis": 5000,
+      "Pose": {
+        "PTSMillis": 5000,
+        "PlatformHeadingDeg": 306.9491525423729,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99496902860069,
+        "SensorLon": -1.8060130158702226,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00018305084746,
+          "Lon": -1.8004393220338966,
+          "CX": 860.1502416440429,
+          "CY": 541.6355683750107,
+          "W": 10.300517494698196,
+          "H": 9.970900934867856,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00010128725906,
+          "Lon": -1.7992278963328712,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 26,
+      "PTSMillis": 5200,
+      "Pose": {
+        "PTSMillis": 5200,
+        "PlatformHeadingDeg": 307.62711864406776,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99501415618808,
+        "SensorLon": -1.806107187107638,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000142372881356,
+          "Lon": -1.8003416949152526,
+          "CX": 882.4104033067092,
+          "CY": 541.9436516032465,
+          "W": 10.302464457222895,
+          "H": 9.972785594591764,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000144677089565,
+          "Lon": -1.799325523451515,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 27,
+      "PTSMillis": 5400,
+      "Pose": {
+        "PTSMillis": 5400,
+        "PlatformHeadingDeg": 308.3050847457627,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99505998185401,
+        "SensorLon": -1.8062005032648478,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.00010169491526,
+          "Lon": -1.8002440677966085,
+          "CX": 904.6703911441922,
+          "CY": 541.8620951439606,
+          "W": 10.301949079499234,
+          "H": 9.972286708955261,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00018806692007,
+          "Lon": -1.7994231505701592,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 28,
+      "PTSMillis": 5600,
+      "Pose": {
+        "PTSMillis": 5600,
+        "PlatformHeadingDeg": 308.98305084745766,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.995106499182356,
+        "SensorLon": -1.806292951276459,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000061016949154,
+          "Lon": -1.8001464406779644,
+          "CX": 926.8962237077188,
+          "CY": 541.3914262177005,
+          "W": 10.298974421390367,
+          "H": 9.969407239905879,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000231456750576,
+          "Lon": -1.7995207776888034,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 29,
+      "PTSMillis": 5800,
+      "Pose": {
+        "PTSMillis": 5800,
+        "PlatformHeadingDeg": 309.66101694915255,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.995153701660115,
+        "SensorLon": -1.8063845181986293,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 51.000020338983056,
+          "Lon": -1.8000488135593204,
+          "CX": 949.054092131212,
+          "CY": 540.5332837733456,
+          "W": 10.293549275891186,
+          "H": 9.96415569906267,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000274846581085,
+          "Lon": -1.7996184048074473,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 30,
+      "PTSMillis": 6000,
+      "Pose": {
+        "PTSMillis": 6000,
+        "PlatformHeadingDeg": 310.33898305084745,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.995201582678376,
+        "SensorLon": -1.8064751912108805,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99997966101695,
+          "Lon": -1.7999511864406763,
+          "CX": 971.110532444391,
+          "CY": 539.2904050199427,
+          "W": 10.285688111413858,
+          "H": 9.956546091848617,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000318236411594,
+          "Lon": -1.7997160319260914,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 31,
+      "PTSMillis": 6200,
+      "Pose": {
+        "PTSMillis": 6200,
+        "PlatformHeadingDeg": 311.01694915254234,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99525013553321,
+        "SensorLon": -1.8065649576178917,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999938983050846,
+          "Lon": -1.7998535593220322,
+          "CX": 993.0325934525598,
+          "CY": 537.6666032571347,
+          "W": 10.275410978360272,
+          "H": 9.946597827052745,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.0003616262421,
+          "Lon": -1.7998136590447356,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 32,
+      "PTSMillis": 6400,
+      "Pose": {
+        "PTSMillis": 6400,
+        "PlatformHeadingDeg": 311.6949152542373,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99529935342663,
+        "SensorLon": -1.8066538048512781,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99989830508475,
+          "Lon": -1.7997559322033883,
+          "CX": 1014.7879981427275,
+          "CY": 535.666737386918,
+          "W": 10.262743381314266,
+          "H": 9.93433559311221,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00040501607261,
+          "Lon": -1.7999112861633797,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 33,
+      "PTSMillis": 6600,
+      "Pose": {
+        "PTSMillis": 6600,
+        "PlatformHeadingDeg": 312.37288135593224,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99534922946754,
+        "SensorLon": -1.8067417204713503,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999857627118644,
+          "Lon": -1.7996583050847441,
+          "CX": 1036.3452966637087,
+          "CY": 533.2966735770362,
+          "W": 10.247716118345092,
+          "H": 9.919789202558052,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00044840590312,
+          "Lon": -1.8000089132820236,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 34,
+      "PTSMillis": 6800,
+      "Pose": {
+        "PTSMillis": 6800,
+        "PlatformHeadingDeg": 313.0508474576271,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99539975667268,
+        "SensorLon": -1.806828692168856,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999816949152546,
+          "Lon": -1.7995606779661,
+          "CX": 1057.6740091184972,
+          "CY": 530.5632396627764,
+          "W": 10.230365089303925,
+          "H": 9.902993406446202,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00049179573363,
+          "Lon": -1.8001065404006678,
+          "CX": 0,
+          "CY": 0,
+          "W": 0,
+          "H": 0,
+          "Occluded": true,
+          "Visible": false
+        }
+      ]
+    },
+    {
+      "Frame": 35,
+      "PTSMillis": 7000,
+      "Pose": {
+        "PTSMillis": 7000,
+        "PlatformHeadingDeg": 313.728813559322,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99545092796764,
+        "SensorLon": -1.806914707766704,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99977627118644,
+          "Lon": -1.7994630508474558,
+          "CX": 1078.7447567215925,
+          "CY": 527.4741730155492,
+          "W": 10.210731075605592,
+          "H": 9.883987681186214,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00053518556414,
+          "Lon": -1.800204167519312,
+          "CX": 827.1759228142752,
+          "CY": 494.4773828733152,
+          "W": 9.999327752636333,
+          "H": 9.679349264551972,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 36,
+      "PTSMillis": 7200,
+      "Pose": {
+        "PTSMillis": 7200,
+        "PlatformHeadingDeg": 314.4067796610169,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99550273618781,
+        "SensorLon": -1.806999755221668,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99973559322034,
+          "Lon": -1.799365423728812,
+          "CX": 1099.5293799885985,
+          "CY": 524.0380626164374,
+          "W": 10.188859493829703,
+          "H": 9.862815990027155,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00057857539465,
+          "Lon": -1.8003017946379558,
+          "CX": 804.5274964389989,
+          "CY": 496.10223971662157,
+          "W": 10.009809121022796,
+          "H": 9.689495229150069,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 37,
+      "PTSMillis": 7400,
+      "Pose": {
+        "PTSMillis": 7400,
+        "PlatformHeadingDeg": 315.08474576271186,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99555517407941,
+        "SensorLon": -1.8070838226260733,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99969491525424,
+          "Lon": -1.7992677966101678,
+          "CX": 1120.0010430499003,
+          "CY": 520.2642862105846,
+          "W": 10.164800126200511,
+          "H": 9.839526522162098,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00062196522516,
+          "Lon": -1.8003994217566,
+          "CX": 781.8575164191736,
+          "CY": 497.8546144073766,
+          "W": 10.02110484003026,
+          "H": 9.700429485149293,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 38,
+      "PTSMillis": 7600,
+      "Pose": {
+        "PTSMillis": 7600,
+        "PlatformHeadingDeg": 315.7627118644068,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99560823430051,
+        "SensorLon": -1.8071668982094646,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99965423728814,
+          "Lon": -1.7991701694915236,
+          "CX": 1140.1343233338278,
+          "CY": 516.1629433985395,
+          "W": 10.138606830804617,
+          "H": 9.814171412218872,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000665355055666,
+          "Lon": -1.800497048875244,
+          "CX": 759.1627720468977,
+          "CY": 499.73522237507746,
+          "W": 10.033217642578316,
+          "H": 9.712154678015812,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 39,
+      "PTSMillis": 7800,
+      "Pose": {
+        "PTSMillis": 7800,
+        "PlatformHeadingDeg": 316.4406779661017,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99566190942203,
+        "SensorLon": -1.807248970340254,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999613559322036,
+          "Lon": -1.7990725423728797,
+          "CX": 1159.905286251884,
+          "CY": 511.7447855903742,
+          "W": 10.11033723484591,
+          "H": 9.78680644333084,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000708744886175,
+          "Lon": -1.800594675993888,
+          "CX": 736.4400110759217,
+          "CY": 501.74482317152155,
+          "W": 10.046150389199639,
+          "H": 9.724673576745253,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 40,
+      "PTSMillis": 8000,
+      "Pose": {
+        "PTSMillis": 8000,
+        "PlatformHeadingDeg": 317.1186440677966,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99571619192881,
+        "SensorLon": -1.8073300275273478,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99957288135593,
+          "Lon": -1.7989749152542356,
+          "CX": 1179.291544699568,
+          "CY": 507.02114371160684,
+          "W": 10.080052414068229,
+          "H": 9.757490736818047,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00075213471668,
+          "Lon": -1.8006923031125321,
+          "CX": 713.6859354305162,
+          "CY": 503.8842206477899,
+          "W": 10.059906064427354,
+          "H": 9.73798907036568,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 41,
+      "PTSMillis": 8200,
+      "Pose": {
+        "PTSMillis": 8200,
+        "PlatformHeadingDeg": 317.7966101694915,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99577107422062,
+        "SensorLon": -1.8074100584217583,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99953220338983,
+          "Lon": -1.7988772881355914,
+          "CX": 1198.2723035331287,
+          "CY": 502.00385457074174,
+          "W": 10.047816561736376,
+          "H": 9.726286431760814,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000795524547186,
+          "Lon": -1.8007899302311763,
+          "CX": 690.8971967816527,
+          "CY": 506.1542631072139,
+          "W": 10.07448777268585,
+          "H": 9.752104163959904,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 42,
+      "PTSMillis": 8400,
+      "Pose": {
+        "PTSMillis": 8400,
+        "PlatformHeadingDeg": 318.47457627118644,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.995826548613294,
+        "SensorLon": -1.8074890518181899,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99949152542373,
+          "Lon": -1.7987796610169475,
+          "CX": 1216.8283893687167,
+          "CY": 496.70518674405173,
+          "W": 10.013696650402027,
+          "H": 9.693258357589164,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000838914377695,
+          "Lon": -1.8008875573498202,
+          "CX": 668.070391999988,
+          "CY": 508.55584344524283,
+          "W": 10.089898733746978,
+          "H": 9.767021974267077,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 43,
+      "PTSMillis": 8600,
+      "Pose": {
+        "PTSMillis": 8600,
+        "PlatformHeadingDeg": 319.1525423728814,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99588260733974,
+        "SensorLon": -1.80756699665661,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99945084745763,
+          "Lon": -1.7986820338983034,
+          "CX": 1234.9422662447475,
+          "CY": 491.1377667828711,
+          "W": 9.977762089584605,
+          "H": 9.658473702717899,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.000882304208204,
+          "Lon": -1.8009851844684643,
+          "CX": 645.2020584374466,
+          "CY": 511.0898992508955,
+          "W": 10.106142277580423,
+          "H": 9.782745724697852,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 44,
+      "PTSMillis": 8800,
+      "Pose": {
+        "PTSMillis": 8800,
+        "PlatformHeadingDeg": 319.8305084745763,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.995939242551046,
+        "SensorLon": -1.8076438820237963,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999410169491526,
+          "Lon": -1.7985844067796593,
+          "CX": 1252.5980379616094,
+          "CY": 485.3145065217663,
+          "W": 9.940084382586617,
+          "H": 9.622001682343848,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00092569403871,
+          "Lon": -1.8010828115871085,
+          "CX": 622.2886690584697,
+          "CY": 513.7574128866003,
+          "W": 10.12322183869782,
+          "H": 9.799278739859492,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 45,
+      "PTSMillis": 9000,
+      "Pose": {
+        "PTSMillis": 9000,
+        "PlatformHeadingDeg": 320.50847457627117,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99599644631762,
+        "SensorLon": -1.8077196971548661,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99936949152543,
+          "Lon": -1.7984867796610153,
+          "CX": 1269.7814379441643,
+          "CY": 479.24853215515316,
+          "W": 9.900736785236218,
+          "H": 9.583913208108662,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00096908386922,
+          "Lon": -1.8011804387057524,
+          "CX": 599.3266273927851,
+          "CY": 516.5594115340355,
+          "W": 10.141140949902248,
+          "H": 9.816624439505377,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 46,
+      "PTSMillis": 9200,
+      "Pose": {
+        "PTSMillis": 9200,
+        "PlatformHeadingDeg": 321.18644067796606,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99605421063021,
+        "SensorLon": -1.807794431434782,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99932881355932,
+          "Lon": -1.7983891525423712,
+          "CX": 1286.4798076857676,
+          "CY": 472.95311570837407,
+          "W": 9.859793969381201,
+          "H": 9.544280562361005,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00101247369973,
+          "Lon": -1.8012780658243965,
+          "CX": 576.3122622820077,
+          "CY": 519.4969671936585,
+          "W": 10.159903235355896,
+          "H": 9.83478633182451,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 47,
+      "PTSMillis": 9400,
+      "Pose": {
+        "PTSMillis": 9400,
+        "PlatformHeadingDeg": 321.864406779661,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.996112527401145,
+        "SensorLon": -1.8078680743998394,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999288135593225,
+          "Lon": -1.798291525423727,
+          "CX": 1302.6820648826913,
+          "CY": 466.4416094350947,
+          "W": 9.817331693654836,
+          "H": 9.503177079457883,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00105586353024,
+          "Lon": -1.8013756929430407,
+          "CX": 553.2418224468968,
+          "CY": 522.5711966573269,
+          "W": 10.179512403081368,
+          "H": 9.853768006182767,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 48,
+      "PTSMillis": 9600,
+      "Pose": {
+        "PTSMillis": 9600,
+        "PlatformHeadingDeg": 322.54237288135596,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99617138846535,
+        "SensorLon": -1.8079406157391307,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99924745762712,
+          "Lon": -1.7981938983050831,
+          "CX": 1318.3786624035145,
+          "CY": 459.7273835855771,
+          "W": 9.773426483767365,
+          "H": 9.460676836286812,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00109925336075,
+          "Lon": -1.8014733200616846,
+          "CX": 530.1114707997934,
+          "CY": 525.7832614142476,
+          "W": 10.199972236634148,
+          "H": 9.873573125061856,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 49,
+      "PTSMillis": 9800,
+      "Pose": {
+        "PTSMillis": 9800,
+        "PlatformHeadingDeg": 323.22033898305085,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99623078558157,
+        "SensorLon": -1.808012045295989,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999206779661016,
+          "Lon": -1.798096271186439,
+          "CX": 1333.5615393042783,
+          "CY": 452.8237679187151,
+          "W": 9.728155324398017,
+          "H": 9.416854354017282,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00114264319126,
+          "Lon": -1.8015709471803287,
+          "CX": 506.91727854202827,
+          "CY": 529.1343675173318,
+          "W": 10.221286586111283,
+          "H": 9.894205415355724,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 50,
+      "PTSMillis": 10000,
+      "Pose": {
+        "PTSMillis": 10000,
+        "PlatformHeadingDeg": 323.89830508474574,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99629071043348,
+        "SensorLon": -1.8080823530694108,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99916610169492,
+          "Lon": -1.7979986440677949,
+          "CX": 1348.2240650743665,
+          "CY": 445.74399724181956,
+          "W": 9.681595364451686,
+          "H": 9.371784312789234,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00118603302177,
+          "Lon": -1.8016685742989729,
+          "CX": 483.6552189899647,
+          "CY": 532.6257653803779,
+          "W": 10.243459358299894,
+          "H": 9.9156686588343,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 51,
+      "PTSMillis": 10200,
+      "Pose": {
+        "PTSMillis": 10200,
+        "PlatformHeadingDeg": 324.5762711864407,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99635115463088,
+        "SensorLon": -1.808151529215456,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99912542372881,
+          "Lon": -1.797901016949151,
+          "CX": 1362.3609782934022,
+          "CY": 438.50116118777316,
+          "W": 9.63382363720216,
+          "H": 9.325541280811695,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.001229422852276,
+          "Lon": -1.8017662014176168,
+          "CX": 460.32116113139887,
+          "CY": 536.2587495119898,
+          "W": 10.266494505996281,
+          "H": 9.937966681804403,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 52,
+      "PTSMillis": 10400,
+      "Pose": {
+        "PTSMillis": 10400,
+        "PlatformHeadingDeg": 325.2542372881356,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99641210971085,
+        "SensorLon": -1.8082195640486256,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.999084745762715,
+          "Lon": -1.7978033898305068,
+          "CX": 1375.9683207931735,
+          "CY": 431.1081583559344,
+          "W": 9.58491679651437,
+          "H": 9.278199459025913,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.001272812682785,
+          "Lon": -1.801863828536261,
+          "CX": 436.91086288079657,
+          "CY": 540.0346581709306,
+          "W": 10.290396016392123,
+          "H": 9.961103343867578,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 53,
+      "PTSMillis": 10600,
+      "Pose": {
+        "PTSMillis": 10600,
+        "PlatformHeadingDeg": 325.93220338983053,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99647356713895,
+        "SensorLon": -1.8082864480432186,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99904406779661,
+          "Lon": -1.7977057627118627,
+          "CX": 1389.0433684468621,
+          "CY": 423.577654894274,
+          "W": 9.534950870202515,
+          "H": 9.229832442356036,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00131620251329,
+          "Lon": -1.801961455654905,
+          "CX": 413.41996402031674,
+          "CY": 543.9548729390744,
+          "W": 10.315167898498103,
+          "H": 9.985082525746165,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 54,
+      "PTSMillis": 10800,
+      "Pose": {
+        "PTSMillis": 10800,
+        "PlatformHeadingDeg": 326.6101694915254,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99653551831038,
+        "SensorLon": -1.8083521718346653,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99900338983051,
+          "Lon": -1.7976081355932187,
+          "CX": 1401.584559527159,
+          "CY": 415.92204751373333,
+          "W": 9.484001031165649,
+          "H": 9.18051299816835,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.001359592343796,
+          "Lon": -1.802059082773549,
+          "CX": 389.84397879262264,
+          "CY": 548.020818196221,
+          "W": 10.340814169501368,
+          "H": 10.009908116077325,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 55,
+      "PTSMillis": 11000,
+      "Pose": {
+        "PTSMillis": 11000,
+        "PlatformHeadingDeg": 327.2881355932203,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.996597954551234,
+        "SensorLon": -1.8084167262208382,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.99896271186441,
+          "Lon": -1.7975105084745746,
+          "CX": 1413.5914216111871,
+          "CY": 408.15343089551976,
+          "W": 9.432141386864561,
+          "H": 9.130312862484898,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.001402982174305,
+          "Lon": -1.8021567098921931,
+          "CX": 366.17828814336906,
+          "CY": 552.2339604995216,
+          "W": 10.367338840071307,
+          "H": 10.035583997189027,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 56,
+      "PTSMillis": 11200,
+      "Pose": {
+        "PTSMillis": 11200,
+        "PlatformHeadingDeg": 327.96610169491527,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99666086711968,
+        "SensorLon": -1.808480102163341,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.9989220338983,
+          "Lon": -1.7974128813559305,
+          "CX": 1425.0644978106989,
+          "CY": 400.2835693811924,
+          "W": 9.379444787326669,
+          "H": 9.079302554132218,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.001446372004814,
+          "Lon": -1.8022543370108373,
+          "CX": 342.41813156004605,
+          "CY": 556.595807838696,
+          "W": 10.394745898430793,
+          "H": 10.06211402968101,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 57,
+      "PTSMillis": 11400,
+      "Pose": {
+        "PTSMillis": 11400,
+        "PlatformHeadingDeg": 328.64406779661016,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99672424720719,
+        "SensorLon": -1.8085422907887738,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.998881355932205,
+          "Lon": -1.7973152542372866,
+          "CX": 1436.0052731158792,
+          "CY": 392.32387281372615,
+          "W": 9.325982651784443,
+          "H": 9.027551206927344,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00148976183532,
+          "Lon": -1.8023519641294814,
+          "CX": 318.55859849764124,
+          "CY": 561.1079087666888,
+          "W": 10.423039293192002,
+          "H": 10.08950203580986,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 58,
+      "PTSMillis": 11600,
+      "Pose": {
+        "PTSMillis": 11600,
+        "PlatformHeadingDeg": 329.3220338983051,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99678808593979,
+        "SensorLon": -1.8086032833899754,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.9988406779661,
+          "Lon": -1.7972176271186424,
+          "CX": 1446.4161015005589,
+          "CY": 384.28537635334584,
+          "W": 9.271824813793899,
+          "H": 8.975126419752495,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00153315166583,
+          "Lon": -1.8024495912481253,
+          "CX": 294.59461936206054,
+          "CY": 565.7718513910951,
+          "W": 10.4522229148679,
+          "H": 10.117751781592128,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    },
+    {
+      "Frame": 59,
+      "PTSMillis": 11800,
+      "Pose": {
+        "PTSMillis": 11800,
+        "PlatformHeadingDeg": 330,
+        "PlatformPitchDeg": 0,
+        "PlatformRollDeg": 0,
+        "SensorLat": 50.99685237437929,
+        "SensorLon": -1.8086630714272425,
+        "SensorAltM": 690,
+        "SensorHFOVDeg": 58,
+        "SensorVFOVDeg": 32.6,
+        "SensorRelAzimuthDeg": 90,
+        "SensorRelElevationDeg": -40.60129464500447,
+        "SensorRelRollDeg": 0,
+        "FrameCenterLat": 51,
+        "FrameCenterLon": -1.8,
+        "FrameCenterElevM": 90
+      },
+      "Vehicles": [
+        {
+          "ID": "v1",
+          "Label": "car",
+          "Lat": 50.9988,
+          "Lon": -1.7971199999999983,
+          "CX": 1456.3001343256792,
+          "CY": 376.1787240632318,
+          "W": 9.217039384499678,
+          "H": 8.922094124195691,
+          "Occluded": false,
+          "Visible": true
+        },
+        {
+          "ID": "v2",
+          "Label": "car",
+          "Lat": 51.00157654149634,
+          "Lon": -1.8025472183667695,
+          "CX": 270.5209560101791,
+          "CY": 570.589262206084,
+          "W": 10.482300575938579,
+          "H": 10.146866957508546,
+          "Occluded": false,
+          "Visible": true
+        }
+      ]
+    }
+  ]
+}
