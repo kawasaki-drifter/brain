@@ -56,6 +56,9 @@ func Extract(text string, roster []string, equipmentWords []string) []obs.Entity
 	for _, m := range gridLatLonRe.FindAllStringIndex(text, -1) {
 		entities = append(entities, obs.Entity{Kind: obs.EntityGrid, Text: text[m[0]:m[1]], CharSpan: [2]int{m[0], m[1]}})
 	}
+	for _, m := range mgrsRe.FindAllStringIndex(text, -1) {
+		entities = append(entities, obs.Entity{Kind: obs.EntityGrid, Text: text[m[0]:m[1]], CharSpan: [2]int{m[0], m[1]}})
+	}
 	for _, m := range countWordRe.FindAllStringIndex(text, -1) {
 		entities = append(entities, obs.Entity{Kind: obs.EntityCount, Text: text[m[0]:m[1]], CharSpan: [2]int{m[0], m[1]}})
 	}

@@ -316,6 +316,11 @@ func (s *server) handleVoice(w http.ResponseWriter, r *http.Request) {
 				entry.PositionSource = "grid"
 				break
 			}
+			if lat, lon, ok := voice.ParseMGRS(e.Text); ok {
+				entry.Lat, entry.Lon = &lat, &lon
+				entry.PositionSource = "grid"
+				break
+			}
 		}
 		if entry.Lat == nil && s.roster != nil {
 			if uid := s.roster.CoTUIDFor(vp.Speaker.MumbleUser); uid != "" {
