@@ -75,6 +75,15 @@ type Loadout struct {
 	// start (internal/door/mumble.Door is simply never configured) — an honest absence, not a silent
 	// degrade, the same posture every other optional block here takes.
 	ASR *ASRArtifact `json:"asr,omitempty"`
+	// Detect pins the video lane's RF-DETR detector: the ONNX Runtime shared library it dlopens and
+	// the model weights (phase-4 brief item 4) — two files, unlike EntailArtifacts' four, because the
+	// detector's cmd/rfdetr helper has no tokenizer (it takes raw pixels, not text) and ships as a
+	// single statically-built Go binary (no separate "bin" artifact to pin: cmd/rfdetr IS brain's own
+	// built binary, verified the same way the rest of brain's build is, not a third-party download).
+	// Optional: a loadout without it means the video lane's detector never starts (internal/door/
+	// video.Door still pulls and decodes KLV; it just has nothing to run tracking/geo-registration
+	// on) — the same honest-absence posture as ASR.
+	Detect *DetectArtifacts `json:"detect,omitempty"`
 	// LineagePolicy governs how the policy-aware census (scripts/lineage.sh, docs/design/magazine.md §3)
 	// judges a SELECTED entry's declared lineage: "allied-only" (default, absent = this — the
 	// 2026-09-19 full-lineage rule, docs/00 §3, unchanged) or "operator-chosen", which lets a grade-C
@@ -187,6 +196,45 @@ func LoadASRArtifact(path string) (*ASRArtifact, error) {
 			"attests nothing (docs/04 #6: verifying nothing is not verification)", path)
 	}
 	return lo.ASR, nil
+}
+
+// DetectArtifacts pins the two files the video lane's detector needs: the ONNX Runtime shared
+// library (dlopen'd by the vendored onnxruntime-purego, never linked at build time) and the
+// RF-DETR model weights it loads through it.
+type DetectArtifacts struct {
+	ORTLib PinnedArtifact `json:"ort_lib"`
+	Model  PinnedArtifact `json:"model"`
+}
+
+// LoadDetectArtifacts mirrors LoadEntailArtifacts exactly (absence is a provisioning choice, a
+// present block must be complete) for the two-file detector case.
+func LoadDetectArtifacts(path string) (*DetectArtifacts, error) {
+	raw, err := artefact.ReadWhole(path, artefact.ControlFileMax)
+	if err != nil {
+		return nil, fmt.Errorf("inference: reading loadout %q: %w", path, err)
+	}
+	var lo Loadout
+	if err := json.Unmarshal(raw, &lo); err != nil {
+		return nil, fmt.Errorf("inference: loadout %q is not JSON: %w", path, err)
+	}
+	if lo.Detect == nil {
+		return nil, nil
+	}
+	for _, f := range []struct {
+		name string
+		a    PinnedArtifact
+	}{
+		{"ort_lib", lo.Detect.ORTLib}, {"model", lo.Detect.Model},
+	} {
+		if f.a.Path == "" {
+			return nil, fmt.Errorf("inference: loadout %q detect.%s has no path", path, f.name)
+		}
+		if f.a.SHA256 == "" {
+			return nil, fmt.Errorf("inference: loadout %q detect.%s has no sha256 — a pin with no digest "+
+				"attests nothing (docs/04 #6: verifying nothing is not verification)", path, f.name)
+		}
+	}
+	return lo.Detect, nil
 }
 
 // LoadEntailArtifacts reads the loadout at path and returns its entail block, or (nil, nil) when the
