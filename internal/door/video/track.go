@@ -2,6 +2,7 @@ package video
 
 import (
 	"fmt"
+	"math"
 
 	"brain/internal/obs"
 )
@@ -27,6 +28,14 @@ type track struct {
 type Tracker struct {
 	MaxAge       int     // frames a track may go fully unmatched before being dropped
 	IoUThreshold float64 // minimum IoU to accept a match
+	// MaxCentroidDist is a second, fallback match gate (pixels): when IoU alone finds no match
+	// for a track (a fast-moving small box can legitimately have near-zero IoU between two
+	// consecutive frames even though it is obviously the same object — confirmed empirically
+	// building this phase's synthetic clip, where a ~10px vehicle box moves ~15-25px/frame), a
+	// detection within MaxCentroidDist of the track's PREDICTED centre is still accepted,
+	// preferring the nearest candidate. 0 disables this fallback (IoU-only, ByteTrack's own
+	// default behaviour at a frame rate where this does not arise).
+	MaxCentroidDist float64
 
 	nextID int
 	active []*track
@@ -57,9 +66,15 @@ type TrackedDetection struct {
 func (t *Tracker) Update(frame int, dets []obs.Detection) []TrackedDetection {
 	predicted := make([]obs.Box, len(t.active))
 	for i, tr := range t.active {
+		// Project velocity forward by however many frames have elapsed since this track last
+		// matched, not by one frame flat — a track unmatched for several frames (the brief's
+		// occlusion case) needs its predicted position to have moved proportionally, or a
+		// constant per-step velocity badly under-predicts the gap and the reappearing detection
+		// misses both the IoU and centroid-distance gates.
+		elapsed := float64(frame - tr.lastSeenFrame)
 		predicted[i] = obs.Box{
-			CX: tr.box.CX + tr.velocity.CX,
-			CY: tr.box.CY + tr.velocity.CY,
+			CX: tr.box.CX + tr.velocity.CX*elapsed,
+			CY: tr.box.CY + tr.velocity.CY*elapsed,
 			W:  tr.box.W,
 			H:  tr.box.H,
 		}
@@ -92,13 +107,35 @@ func (t *Tracker) Update(frame int, dets []obs.Detection) []TrackedDetection {
 		}
 		matchedTrack[bestI] = true
 		matchedDet[bestJ] = true
-		tr := t.active[bestI]
-		tr.velocity = obs.Box{CX: dets[bestJ].Box.CX - tr.box.CX, CY: dets[bestJ].Box.CY - tr.box.CY}
-		tr.box = dets[bestJ].Box
-		tr.label = dets[bestJ].Label
-		tr.lastSeenFrame = frame
-		tr.missedFrames = 0
-		out[bestJ] = TrackedDetection{Detection: dets[bestJ], TrackID: tr.id, FirstFrame: tr.firstFrame}
+		out[bestJ] = t.applyMatch(t.active[bestI], dets[bestJ], frame)
+	}
+
+	// Second pass: any track IoU could not match gets one more chance against a detection within
+	// MaxCentroidDist of its predicted position — the fallback documented on the field.
+	if t.MaxCentroidDist > 0 {
+		for {
+			bestI, bestJ, bestDist := -1, -1, t.MaxCentroidDist
+			for i := range t.active {
+				if matchedTrack[i] {
+					continue
+				}
+				for j, d := range dets {
+					if matchedDet[j] {
+						continue
+					}
+					dist := centroidDist(predicted[i], d.Box)
+					if dist <= bestDist {
+						bestI, bestJ, bestDist = i, j, dist
+					}
+				}
+			}
+			if bestI < 0 {
+				break
+			}
+			matchedTrack[bestI] = true
+			matchedDet[bestJ] = true
+			out[bestJ] = t.applyMatch(t.active[bestI], dets[bestJ], frame)
+		}
 	}
 
 	for i, tr := range t.active {
@@ -135,6 +172,37 @@ func (t *Tracker) Update(frame int, dets []obs.Detection) []TrackedDetection {
 }
 
 // boxIoU is intersection-over-union of two centre+size boxes.
+// applyMatch commits a (track, detection) match: velocity is the OBSERVED displacement divided by
+// however many frames elapsed since the track last matched (1, for a normal consecutive-frame
+// match; more, after an occlusion gap) — dividing is what keeps velocity a genuine per-frame
+// rate, consistent with how Update's own prediction step multiplies it back out by elapsed
+// frames. Computing it as raw (new - old) displacement without dividing (an earlier version of
+// this function did exactly that, and only a moving-object integration test caught it: a track
+// resuming after N missed frames got an N-times-inflated velocity, overshot the very next
+// prediction, and split into a new track one frame after reappearing — ops/phase-4/BUILD-
+// REPORT.md).
+func (t *Tracker) applyMatch(tr *track, d obs.Detection, frame int) TrackedDetection {
+	elapsed := float64(frame - tr.lastSeenFrame)
+	if elapsed < 1 {
+		elapsed = 1
+	}
+	tr.velocity = obs.Box{
+		CX: (d.Box.CX - tr.box.CX) / elapsed,
+		CY: (d.Box.CY - tr.box.CY) / elapsed,
+	}
+	tr.box = d.Box
+	tr.label = d.Label
+	tr.lastSeenFrame = frame
+	tr.missedFrames = 0
+	return TrackedDetection{Detection: d, TrackID: tr.id, FirstFrame: tr.firstFrame}
+}
+
+// centroidDist is the Euclidean distance between two boxes' centres.
+func centroidDist(a, b obs.Box) float64 {
+	dx, dy := a.CX-b.CX, a.CY-b.CY
+	return math.Hypot(dx, dy)
+}
+
 func boxIoU(a, b obs.Box) float64 {
 	ax1, ay1, ax2, ay2 := a.CX-a.W/2, a.CY-a.H/2, a.CX+a.W/2, a.CY+a.H/2
 	bx1, by1, bx2, by2 := b.CX-b.W/2, b.CY-b.H/2, b.CX+b.W/2, b.CY+b.H/2

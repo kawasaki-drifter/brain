@@ -37,6 +37,10 @@ const (
 	// DoorConfig marks an observation whose source is the operator's own config file, not a
 	// wire at all — currently only the speaker-binding rule (phase-3 brief item 5) uses it.
 	DoorConfig Door = "config"
+	// DoorVideo is phase 4's fourth source: internal/door/video.Door, the RTSP pull + KLV
+	// sidecar. Extended the same way DoorMumble was — the design doc's §2 table predates the
+	// video lane too.
+	DoorVideo Door = "video"
 )
 
 // Source describes where an observation physically came from (§2).
