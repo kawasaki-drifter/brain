@@ -34,6 +34,7 @@ import (
 	"os/exec"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"brain/internal/obs"
 )
@@ -73,6 +74,25 @@ type Config struct {
 	// flat-earth, per the brief. Callers that know the terrain near their stream's area set it;
 	// 0 is the honest "unknown terrain" default (sea level), not a guess at the real value.
 	GroundElevM float64
+
+	// StreamStartTime anchors this stream's relative PTS clock to wall-clock time (phase-5 brief,
+	// Part B item 1: fusion needs a real time gap between a video track and a voice/CoT
+	// observation, and PTS alone is "ms from the stream's own start" — meaningless across lanes).
+	// The zero value means "unknown" and leaves TSource nil on every detection/klv observation
+	// this door emits, exactly as phase 4 left it — an existing caller that never sets this field
+	// (every phase-4 gate test) is unaffected byte-for-byte.
+	StreamStartTime time.Time
+}
+
+// tSourceForPTS returns StreamStartTime+ptsMs as the observation's t_source, or nil when
+// StreamStartTime was never set — never t_receipt (G-OBS-4's rule, extended here since this
+// package mints its own TSource rather than reading one off a wire record).
+func (d *Door) tSourceForPTS(ptsMs int64) *time.Time {
+	if d.cfg.StreamStartTime.IsZero() {
+		return nil
+	}
+	t := d.cfg.StreamStartTime.Add(time.Duration(ptsMs) * time.Millisecond)
+	return &t
 }
 
 // Stats is the §8/status counter block.
@@ -269,6 +289,7 @@ func (d *Door) ProcessFrame(ctx context.Context, store BlobStore, frame int, rgb
 			Lane:       obs.LaneDetection,
 			Door:       obs.DoorVideo,
 			EvidenceID: trackEvID,
+			TSource:    d.tSourceForPTS(ptsMs),
 			Payload:    raw,
 			Producer: obs.Producer{
 				Kind: "model", Capability: "detect",
@@ -355,6 +376,7 @@ func (d *Door) RecordKLV(payload obs.KLVPayload) {
 		Lane:       obs.LaneKLV,
 		Door:       obs.DoorVideo,
 		EvidenceID: obs.EvidenceIDForFrames(d.cfg.StreamID, frame, frame),
+		TSource:    d.tSourceForPTS(payload.PTS),
 		Payload:    raw,
 		Producer:   obs.Producer{Kind: "wire"},
 	}
