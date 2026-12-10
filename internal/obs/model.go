@@ -29,6 +29,14 @@ type Door string
 const (
 	DoorTAK   Door = "tak"
 	DoorKafka Door = "kafka"
+	// DoorMumble is phase 3's third source: the voice lane, Mumble receive-only client
+	// (internal/door/mumble). The design doc's §2 table predates the voice lane and names only
+	// "tak" and "kafka" — extended here rather than shoehorned into one of those two, so Door
+	// stays an honest record of physical origin.
+	DoorMumble Door = "mumble"
+	// DoorConfig marks an observation whose source is the operator's own config file, not a
+	// wire at all — currently only the speaker-binding rule (phase-3 brief item 5) uses it.
+	DoorConfig Door = "config"
 )
 
 // Source describes where an observation physically came from (§2).
