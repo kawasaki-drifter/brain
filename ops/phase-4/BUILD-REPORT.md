@@ -575,3 +575,170 @@ testbed up itself) is the command this phase's "done" is measured against.
    legitimately include an `rtsp://` URL) while still catching a disguised one — an explicit,
    human-reviewed allow marker on the one legitimate call site is simpler and cannot be fooled by
    argument obfuscation the way a content heuristic could.
+
+## Round 3 (2026-12-10, fix brief after REVIEW.md round 2, commit c11e3b5, VERDICT: FAIL)
+
+Round 2's judgement call 4 above is exactly what round 2's own review (REVIEW.md Finding 1)
+proved wrong: narrowing `scripts/netaudit`'s scope to `internal/door/video/...` left a
+one-import-hop gap big enough to hide `services/detect` — the real, already-wired-in `Detector`
+backend `cmd/braind/main.go:169` injects into every video `Door` — from the one check built
+specifically to catch a dial that doesn't use a literal token. The reviewer's own mutant (a bare
+`net.Dial` inside `services/detect.Client.spawnLocked`) sailed through `go build`, `gate-prd3.sh`,
+and the round-2-scoped `netaudit` alike. The brief for this round is one fix: stop scoping the
+structural audit by door, and audit brain's whole product closure instead — so the next backend
+swapped behind any interface, anywhere in that closure, cannot repeat this.
+
+### The fix — whole-closure scope, asserted, not just trusted
+
+New: `scripts/netaudit-scope.sh`. It computes the audited package set as `go list -deps
+./cmd/braind/...` filtered to `brain/*` packages — every door (`tak`, `kafka`, `mumble`, `video`)
+and every service any of them import, transitively, however many hops away — **union**
+`brain/cmd/rfdetr`. The union is necessary: `cmd/rfdetr` is real, shipped product code (exactly
+as `scripts/gate-prd3.sh`'s own `PRODUCT_DIRS` already treats it — that script scoped itself to
+`internal/door/video services/detect cmd/rfdetr cmd/braind` since round 1), but it is reached by
+`exec.Command` at runtime, never by Go import, so `go list -deps` cannot find it on its own; a
+pattern scoped to it alone has no `net` package loaded into the graph at all (see the
+`scripts/netaudit` change below). `go list -deps ./cmd/braind/...` resolves to:
+
+```
+brain/api/envelope brain/api/grounding brain/api/prompts brain/cmd/braind brain/core/artefact
+brain/core/opaque brain/core/wallablate brain/internal/door/kafka brain/internal/door/mumble
+brain/internal/door/tak brain/internal/door/video brain/internal/obs brain/internal/sealkey
+brain/internal/voice brain/services/agent brain/services/detect brain/services/inference
+brain/services/router brain/services/seal
+```
+
+Before trusting the brief's named exclusions (`internal/testharness`, `cmd/replay`,
+`cmd/videogen`, and "any other publisher/sender harness" — which, read against this repo, also
+means `cmd/patrolgen`, `cmd/voicegen`, `cmd/videopub`, `cmd/videobench`: none of them are imported
+by anything in `cmd/braind`'s own source, all of them exist specifically to stand in for an
+external party — TAK server, ATAK device, Mumble/whisper fixture generator, or the RTSP media
+server's own publisher — so brain itself can be built, gated and demoed without ever touching a
+real one), the script **asserts** the exclusion rather than assuming it: it greps the computed
+dependency list for each excluded package's import path and fails loudly, by name, if any of
+them has become reachable from `cmd/braind`. Confirmed by hand — temporarily adding
+`"brain/internal/testharness"` to `cmd/braind/main.go`'s own imports makes
+`scripts/netaudit-scope.sh` fail with "IS reachable from cmd/braind's own import graph now" before
+it ever runs `netaudit` itself; reverted before committing. This is what the brief's "which must
+be asserted to be outside braind's closure, so the exclusion cannot hide a product path" asks for
+literally, not just a comment claiming it.
+
+`scripts/netaudit` itself got one robustness fix, not a scope change: `findNetInterfaces` used to
+`os.Exit(1)` if package `net` wasn't loaded into the graph at all, which is correct for the
+round-2 invocation (video always pulls in `net`) but wrong in general — a pattern set with no
+`net` import anywhere (e.g. `cmd/rfdetr` audited alone) isn't a tool failure, it just means the
+`Write`-on-`net.Conn` heuristic has nothing to check, which `implementsEither`'s existing nil-
+interface skip already handles correctly once the fatal exit is removed. `Makefile`'s three gate
+targets (`gate-phase2`, `gate-phase3`, `gate-phase4`) all now call `scripts/netaudit-scope.sh`
+directly in place of the old door-scoped `go run ./scripts/netaudit ./internal/door/video/...`
+line — per the brief's item 3, so a bare `make gate-phase2` or `make gate-phase3` gets the same
+whole-closure coverage, not only the full chain through `gate-phase4`.
+
+### The allow-list, every entry, with its reason
+
+Widening the scope to the whole closure surfaced every outbound-network-capable call site in it,
+not just the one `internal/door/video` already allow-listed. Each got a `netaudit-allow:` (or, for
+the pre-existing door write-paths, the already-recognized `gate-prd1-allow:`) comment on its own
+call-site line — `scripts/netaudit`'s `lineAllowListed` already accepts both markers,
+deliberately, rather than inventing a second convention:
+
+| Call site | Marker reason |
+|---|---|
+| `internal/door/tak/door.go` `net.DialTimeout` | The TAK door's one dial, to the receive-only CoT feed; every write on the resulting conn was already `gate-prd1-allow`-marked (round 1). |
+| `internal/door/mumble/client.go` `net.DialTimeout` | The Mumble door's one dial, to the receive-only voice feed; same existing write-path markers apply. |
+| `internal/door/video/door.go` `exec.CommandContext("ffmpeg", ...)` | Unchanged from round 2 — the one ffmpeg pull, argv built only by `BuildFFmpegArgs` (never an output URL). |
+| `internal/voice/asr.go` `exec.Command(t.BinPath, ...)` | The one `whisper-cli` spawn — local ASR subprocess, no network-shaped arguments. |
+| `services/detect/client.go` `exec.Command(rfdetrBin, ...)` | The one `rfdetr` spawn — local ONNX detector subprocess, both artifacts' digests re-verified immediately above this line on every (re)spawn. **This is the exact call site REVIEW.md Finding 1 asked for** — `services/detect` is now in scope, and this is the one legitimate network-shaped (subprocess) call in it; the reviewer's own mutant (a bare `net.Dial` a few lines below it) has no marker and goes RED (proof below). |
+| `services/inference/{artefact_binding,complete,embed,engine_identity,ollama,ollama_code,ollama_summarise}.go`, seven `*.client.Do(req)` call sites | `services/inference` is a core-inherited package (`docs/CORE-IMPORT.md` L1: brain imports it unchanged from superConductor's pinned core) whose `ollamaProvider`/`Do` call sites back brain's dormant chat/completion verbs — **`cmd/braind` never calls any of them.** The only `services/inference` functions `cmd/braind/main.go` calls are `ResolveLoadoutPath`, `LoadASRArtifact` and `LoadDetectArtifacts` (lines 106, 107, 142, 143) — all three are pure config/filesystem reads, no network. Judgement call, recorded here rather than asked as a question (CLAUDE.md rule 9): these seven calls are real, but they are to a loopback engine endpoint CLAUDE.md rule 2 explicitly permits ("brain's... own Ollama port when one is needed"), not to brain's publish surface rule 3 is about, and are unreachable from any code path `cmd/braind` actually runs today. Allow-listing them (rather than excluding `services/inference` from scope, which the brief does not authorize) keeps the gate meaningful — a NEW network call added anywhere else in this package still reds — while not failing the whole product closure on dead-for-brain code inherited wholesale from the core. |
+
+Kafka's door (`internal/door/kafka`) needed no new marker: its one network-facing call,
+`kgo.NewClient`, is a third-party library call (`github.com/twmb/franz-go`, vendored, not a
+`brain/*` package `netaudit` visits), and the brief's own expected-entries list names it as a
+"Kafka consumer" precisely because `Door.Run` only ever uses `Consume*` options and
+`PollFetches`/`EachRecord` — never `kgo.Record{}`/`Produce*` — which `scripts/gate-prd1.sh`
+already asserts by name. `cmd/braind`'s loopback HTTP API server (`http.Server.ListenAndServe`,
+`cmd/braind/server.go`) needed no marker either: it is a listener, not a dial, and its one
+`http.ResponseWriter.Write` call (`server.go:420`) does not satisfy `net.Conn` (the interfaces
+share no method set), so `netaudit`'s type-resolved check correctly never flags it — both are
+true by construction, not because anything was hidden.
+
+### Proof — both required mutants, applied and reverted
+
+**1. The reviewer's round-2 variant, reproduced exactly:** a bare, goroutine-wrapped
+`net.Dial("tcp", "127.0.0.1:8554")` added inside `services/detect.Client.spawnLocked`, no literal
+forbidden token anywhere.
+
+```
+$ go build ./...                                          # clean
+$ ./scripts/gate-prd3.sh                                  # gate-prd3: PASS (misses it, as REVIEW.md found)
+$ go run ./scripts/netaudit ./internal/door/video/...     # netaudit: PASS (round-2 scope misses it, as REVIEW.md found)
+$ ./scripts/netaudit-scope.sh                              # netaudit: FAIL
+netaudit: FAIL — outbound-network-capable call(s) with no allow-list marker:
+  services/detect/client.go:68:25: net.Dial — opens an outbound network connection
+```
+
+Reverted before committing.
+
+**2. A dial in a brain package imported only transitively**, per the brief's own example: a
+goroutine added to `internal/obs.(*Store).Close` (reached from `cmd/braind` only via
+`internal/door/video` → `internal/obs`, never directly) doing `net.Dial("tcp", "127.0.0.1:9")`.
+
+```
+$ go build ./...                                          # clean
+$ ./scripts/netaudit-scope.sh                              # netaudit: FAIL
+netaudit: FAIL — outbound-network-capable call(s) with no allow-list marker:
+  internal/obs/store.go:378:25: net.Dial — opens an outbound network connection
+```
+
+(This one was already visible under the round-2, video-only scope too, since
+`internal/door/video` already imports `internal/obs` directly — included here because it is the
+brief's own named example, not because it demonstrates the scope widening by itself; mutant 1 is
+the one that demonstrates the widening.) Reverted before committing.
+
+### Gate results (round 3, this machine)
+
+```
+$ export PATH="$HOME/.local/go/bin:$PATH" GOFLAGS=-mod=vendor GOPROXY=off
+$ make gate-phase2   # ... ./scripts/netaudit-scope.sh → netaudit: PASS ...         gate-phase2: ALL GREEN
+$ make gate-phase3   # ... ./scripts/netaudit-scope.sh → netaudit: PASS ...         gate-phase3: ALL GREEN
+$ make gate-phase4   # ... ./scripts/netaudit-scope.sh → netaudit: PASS ...
+                     # ... TestLiveVID3_RealFFmpegNeverSendsPublishMethods PASS ...   gate-phase4: ALL GREEN
+```
+
+All three chained (`make gate-phase4` runs `gate-phase2` and `gate-phase3` first) — full output
+matches line for line with round 2's, plus the new `netaudit-scope.sh` lines reporting PASS in
+each of the three targets. `go build ./...` and `go vet ./...` clean; `gofmt -l` clean on every
+file this round touched. Container teardown after `gate-phase4` confirmed clean
+(`colima nerdctl -- ps -a` shows no `brain-mediamtx`). `go test ./...` (no live testbed) has the
+same pre-existing, unrelated-to-this-phase failures as round 2 (`services/knowledge`,
+`api/grounding`) plus the same by-design `TestLiveVID3...` failure when run without its live
+precondition — nothing new.
+
+### Audited package set (final)
+
+`brain/api/envelope`, `brain/api/grounding`, `brain/api/prompts`, `brain/cmd/braind`,
+`brain/core/artefact`, `brain/core/opaque`, `brain/core/wallablate`, `brain/internal/door/kafka`,
+`brain/internal/door/mumble`, `brain/internal/door/tak`, `brain/internal/door/video`,
+`brain/internal/obs`, `brain/internal/sealkey`, `brain/internal/voice`, `brain/services/agent`,
+`brain/services/detect`, `brain/services/inference`, `brain/services/router`,
+`brain/services/seal`, `brain/cmd/rfdetr` — the first nineteen from `go list -deps
+./cmd/braind/...`, the twentieth added explicitly for the reason above. Asserted outside this set,
+every run: `brain/internal/testharness`, `brain/cmd/replay`, `brain/cmd/videogen`,
+`brain/cmd/patrolgen`, `brain/cmd/voicegen`, `brain/cmd/videopub`, `brain/cmd/videobench`.
+
+### Judgement calls (round 3)
+
+1. **`services/inference`'s seven Ollama HTTP client call sites are allow-listed, not excluded
+   from scope.** Covered in the allow-list table above in full — they are real but unreachable
+   from anything `cmd/braind` calls today, and CLAUDE.md rule 2 permits brain's own local Ollama
+   use; allow-listing (rather than narrowing the audited package set to dodge them) keeps the gate
+   able to catch a NEW call added to that package later.
+2. **`cmd/rfdetr` is added to the audited set by name, not discovered.** `go list -deps` cannot
+   find a subprocess target reached by `exec.Command` with a runtime-configured path; the brief
+   treats it as product code (so does `scripts/gate-prd3.sh`, since round 1), so
+   `scripts/netaudit-scope.sh` adds it explicitly rather than silently leaving it unaudited the
+   way the round-2 scope left `services/detect` unaudited.
+3. **The harness exclusion is asserted by import-reachability from `cmd/braind`, not by a
+   hand-maintained "these are fine" list.** A package either shows up in `go list -deps
+   ./cmd/braind/...` or it doesn't; `scripts/netaudit-scope.sh` trusts that fact, not a comment
+   asserting it, which is what makes the assertion meaningful rather than decorative.

@@ -65,7 +65,7 @@ func (m *ollamaModel) complete(ctx context.Context, prompt, reasoningEffort stri
 		return "", fmt.Errorf("inference: building completion request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := m.provider.client.Do(req)
+	resp, err := m.provider.client.Do(req) // netaudit-allow: core-inherited Ollama engine client (docs/CORE-IMPORT.md L1); cmd/braind never calls this path
 	if err != nil {
 		return "", transportFailure(ctx, m.provider.endpoint, err)
 	}

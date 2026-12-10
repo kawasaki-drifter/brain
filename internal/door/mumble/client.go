@@ -67,7 +67,7 @@ func Dial(cfg connConfig, timeout time.Duration, stats *Stats) (*Client, error) 
 	if stats == nil {
 		stats = &Stats{}
 	}
-	rawConn, err := net.DialTimeout("tcp", cfg.ServerAddr, 10*time.Second)
+	rawConn, err := net.DialTimeout("tcp", cfg.ServerAddr, 10*time.Second) // netaudit-allow: the Mumble door's one dial, to the receive-only voice feed; writes on it are counted (gate-prd1-allow above)
 	if err != nil {
 		return nil, fmt.Errorf("mumble: dial: %w", err)
 	}

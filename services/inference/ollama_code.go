@@ -696,7 +696,7 @@ func (m *ollamaCodeModel) Turn(ctx context.Context, transcript []agent.Message) 
 		}
 		req.Header.Set("Content-Type", "application/json")
 
-		resp, err = m.provider.client.Do(req)
+		resp, err = m.provider.client.Do(req) // netaudit-allow: core-inherited Ollama engine client (docs/CORE-IMPORT.md L1); cmd/braind never calls this path
 		if err != nil {
 			return agent.Step{}, transportFailure(ctx, m.provider.endpoint, err)
 		}

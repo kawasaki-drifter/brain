@@ -19,11 +19,16 @@ patrol:
 # (internal/obs, internal/gate); G-ISO-1 and G-PRD-1 are grep/git scripts. scripts/testbed-up.sh
 # brings up the real OpenTAKServer + Redpanda containers used for the separate, non-hermetic
 # OpenTAKServer silent-client finding and the live demo — not required for this target.
+# scripts/netaudit-scope.sh (phase-4 round 3) runs here too, not only in gate-phase4: it audits
+# brain's WHOLE product closure (every go list -deps ./cmd/braind/... package, union cmd/rfdetr),
+# which already includes the TAK and Kafka doors this phase owns — see ops/phase-4/BUILD-REPORT.md
+# "Round 3" for why the scope is whole-closure, not per-door.
 gate-phase2: build vet
 	@test -f testdata/patrol/cot.xml || $(MAKE) patrol
 	$(GO) test ./internal/... -run 'Gate' -v
 	./scripts/gate-iso1.sh
 	./scripts/gate-prd1.sh
+	./scripts/netaudit-scope.sh
 	@echo "gate-phase2: ALL GREEN"
 
 voicegen:
@@ -35,10 +40,13 @@ voicegen:
 # "gate scope"). It needs whisper-cli and the pinned model fetched to ~/.brain/models — both are
 # an environment precondition on this machine, the same way gate-phase2 needs nothing live but
 # assumes a working Go toolchain. phase 2's gate must stay green too (this target depends on it).
+# scripts/netaudit-scope.sh runs again here (see gate-phase2's comment) so the whole-closure audit
+# also covers the Mumble door on a bare `make gate-phase3`, not only via the gate-phase2 dependency.
 gate-phase3: gate-phase2
 	@test -f testdata/voice/script.json || (echo "testdata/voice/script.json missing — run 'make voicegen' (needs macOS say + ffmpeg) or restore the committed fixture" >&2; exit 1)
 	$(GO) test ./internal/gate/... -run 'TestGateVOX' -v
 	./scripts/gate-prd2.sh
+	./scripts/netaudit-scope.sh
 	@echo "gate-phase3: ALL GREEN"
 
 videogen:
@@ -54,9 +62,11 @@ videogen:
 # (scripts/gate-video-live.sh — a real ffmpeg RTSP session against a real brain-mediamtx
 # container through a recording proxy, asserting the real methods sent; brings its own testbed up
 # and down, fails hard rather than skipping if that testbed does not come up) plus the structural,
-# type-resolved audit of every outbound-network-capable call reachable from internal/door/video
-# (scripts/netaudit — go/packages + go/types, catches a call that bypasses BuildFFmpegArgs/argv
-# entirely, which the other three layers cannot: REVIEW.md mutant D7). G-VID-6 (real RF-DETR fps)
+# type-resolved audit of every outbound-network-capable call in brain's WHOLE product closure
+# (scripts/netaudit-scope.sh -> scripts/netaudit — go/packages + go/types, catches a call that
+# bypasses BuildFFmpegArgs/argv entirely, which the other three layers cannot: REVIEW.md mutant
+# D7 — AND, as of round 3, a call hidden one import hop away in services/detect, the real injected
+# Detector backend that a video-only scope missed: round-2 REVIEW.md Finding 1). G-VID-6 (real RF-DETR fps)
 # is still a non-hermetic measurement made by hand with `make video-testbed-up` + cmd/videobench,
 # recorded in ops/phase-4/BUILD-REPORT.md — not required by this target. It needs the ONNX Runtime
 # library and the pinned RF-DETR model fetched to ~/.brain/models — an environment precondition,
@@ -67,7 +77,7 @@ gate-phase4: gate-phase3
 	@test -f testdata/video/clip.ts || (echo "testdata/video/clip.ts missing — run 'make videogen' (needs ffmpeg) or restore the committed fixture" >&2; exit 1)
 	$(GO) test ./internal/gate/... -run 'TestGateVID' -v
 	./scripts/gate-prd3.sh
-	$(GO) run ./scripts/netaudit ./internal/door/video/...
+	./scripts/netaudit-scope.sh
 	./scripts/gate-video-live.sh
 	@echo "gate-phase4: ALL GREEN"
 

@@ -43,7 +43,7 @@ func (b *ArtefactBinding) EngineVersion(ctx context.Context) (version string, ok
 	if err != nil {
 		return "", false
 	}
-	resp, err := b.client.Do(req)
+	resp, err := b.client.Do(req) // netaudit-allow: core-inherited Ollama engine client (docs/CORE-IMPORT.md L1); cmd/braind never calls this path
 	if err != nil {
 		return "", false
 	}

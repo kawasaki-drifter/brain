@@ -289,7 +289,7 @@ func (b *ArtefactBinding) heldByEngine(tag string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("inference: building the artefact-binding request to the engine at %s: %w", b.root, err)
 	}
-	resp, err := b.client.Do(req)
+	resp, err := b.client.Do(req) // netaudit-allow: core-inherited Ollama engine client (docs/CORE-IMPORT.md L1); cmd/braind never calls this path, only ResolveLoadoutPath/LoadASRArtifact/LoadDetectArtifacts
 	if err != nil {
 		return "", hostFailure(fmt.Sprintf("the engine at %s could not be asked which artefacts it holds, so "+
 			"the appliance cannot establish that the artefact it verified is the artefact that would answer, "+

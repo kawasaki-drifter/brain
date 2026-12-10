@@ -64,7 +64,7 @@ func (c *Client) spawnLocked(rfdetrBin string) error {
 			return fmt.Errorf("detect artifact %q: digest mismatch on (re)spawn (have %s, want %s)", a.Path, got, a.SHA256)
 		}
 	}
-	cmd := exec.Command(rfdetrBin, "--ort-lib", c.ortLib.Path, "--model", c.model.Path)
+	cmd := exec.Command(rfdetrBin, "--ort-lib", c.ortLib.Path, "--model", c.model.Path) // netaudit-allow: the one rfdetr spawn, local ONNX detector subprocess, digests verified just above
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err

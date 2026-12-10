@@ -104,7 +104,7 @@ func (t *Transcriber) TranscribeWAV(wavPath string, audioSeconds float64) (*Resu
 	}
 
 	start := time.Now()
-	cmd := exec.Command(t.BinPath, args...)
+	cmd := exec.Command(t.BinPath, args...) // netaudit-allow: the one whisper-cli spawn, local ASR subprocess, no network args
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

@@ -82,11 +82,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	// net.Conn/net.PacketConn are only resolvable if package "net" is actually loaded — true for
+	// any pattern set that includes a door, but not for a pattern scoped to a package with no net
+	// import at all (e.g. cmd/rfdetr on its own, per gate-prd3.sh's own PRODUCT_DIRS treating it as
+	// product code with no net surface). That is not an audit failure: flagCall's direct-call
+	// checks (net.Dial, exec.Command, etc.) don't need these interfaces at all, and
+	// implementsEither already treats a nil interface as "skip this check" — so a nil netConn/
+	// netPacketConn here just means the Write-on-net.Conn heuristic can't fire for this pattern
+	// set, which is correct: nothing in it could implement net.Conn if net.Conn was never loaded.
 	netConn, netPacketConn := findNetInterfaces(pkgs)
-	if netConn == nil || netPacketConn == nil {
-		fmt.Fprintln(os.Stderr, "netaudit: could not resolve net.Conn/net.PacketConn from the loaded package graph")
-		os.Exit(1)
-	}
 
 	var findings []string
 	visited := map[string]bool{}

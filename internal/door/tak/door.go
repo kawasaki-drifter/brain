@@ -131,7 +131,7 @@ type countingConn struct {
 // dials is local to this function and never escapes it, so dialStreamOnce has no identifier left
 // to reach for that would bypass the counter (REVIEW.md finding 2).
 func newCountingStreamConn(addr string, stats *Stats) (*countingConn, error) {
-	raw, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	raw, err := net.DialTimeout("tcp", addr, 10*time.Second) // netaudit-allow: the TAK door's one dial, to the receive-only CoT feed; writes on it are counted (gate-prd1-allow above)
 	if err != nil {
 		return nil, err
 	}
