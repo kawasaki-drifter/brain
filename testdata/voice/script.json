@@ -1,0 +1,210 @@
+{
+  "net": "patrol",
+  "start": "2026-12-08T06:02:00Z",
+  "calls": [
+    {
+      "index": 1,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "Alpha 1, Alpha 1, this is Control, radio check, over.",
+      "nominal_time": "2026-12-08T06:02:00Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-01-control.ogg"
+    },
+    {
+      "index": 2,
+      "mumble_user": "alpha1",
+      "callsign": "ALPHA 1",
+      "text": "Control, this is Alpha 1, read you five, over.",
+      "nominal_time": "2026-12-08T06:02:20Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-02-alpha1.ogg"
+    },
+    {
+      "index": 3,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "Alpha 1, roger, out.",
+      "nominal_time": "2026-12-08T06:02:40Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-03-control.ogg"
+    },
+    {
+      "index": 4,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "Bravo 2, Bravo 2, this is Control, radio check, over.",
+      "nominal_time": "2026-12-08T06:03:10Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-04-control.ogg"
+    },
+    {
+      "index": 5,
+      "mumble_user": "bravo2",
+      "callsign": "BRAVO 2",
+      "text": "Control, this is Bravo 2, read you five, over.",
+      "nominal_time": "2026-12-08T06:03:30Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-05-bravo2.ogg"
+    },
+    {
+      "index": 6,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "Bravo 2, roger, out.",
+      "nominal_time": "2026-12-08T06:03:50Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-06-control.ogg"
+    },
+    {
+      "index": 7,
+      "mumble_user": "bravo2",
+      "callsign": "BRAVO 2",
+      "text": "Control, this is Bravo 2, contact, two vehicles, white pickups, by the bridge, grid four two five zero one one, two personnel dismounted, over.",
+      "nominal_time": "2026-12-08T06:04:30Z",
+      "grids": [
+        "425011"
+      ],
+      "counts": [
+        "two",
+        "two"
+      ],
+      "equipment": [
+        "vehicles",
+        "pickups"
+      ],
+      "noisy": false,
+      "audio_file": "call-07-bravo2.ogg"
+    },
+    {
+      "index": 8,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "Bravo 2, this is Control, roger, contact grid four two five zero one one, continue to observe, out.",
+      "nominal_time": "2026-12-08T06:05:00Z",
+      "grids": [
+        "425011"
+      ],
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-08-control.ogg"
+    },
+    {
+      "index": 9,
+      "mumble_user": "bravo2",
+      "callsign": "BRAVO 2",
+      "text": "Control, this is Bravo 2, wilco, continuing to observe, out.",
+      "nominal_time": "2026-12-08T06:05:30Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-09-bravo2.ogg"
+    },
+    {
+      "index": 10,
+      "mumble_user": "alpha1",
+      "callsign": "ALPHA 1",
+      "text": "Control, this is Alpha 1, moving to support Bravo 2, over.",
+      "nominal_time": "2026-12-08T06:06:10Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-10-alpha1.ogg"
+    },
+    {
+      "index": 11,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "Alpha 1, this is Control, roger, out.",
+      "nominal_time": "2026-12-08T06:06:40Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-11-control.ogg"
+    },
+    {
+      "index": 12,
+      "mumble_user": "bravo2",
+      "callsign": "BRAVO 2",
+      "text": "Control, this is Bravo 2, be advised, three vehicles now, two technicals with weapons mounted, wait, out.",
+      "nominal_time": "2026-12-08T06:07:20Z",
+      "grids": null,
+      "counts": [
+        "three",
+        "two"
+      ],
+      "equipment": [
+        "vehicles",
+        "technicals",
+        "weapons"
+      ],
+      "noisy": true,
+      "audio_file": "call-12-bravo2.ogg"
+    },
+    {
+      "index": 13,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "All stations, this is Control, be advised, Bravo 2 reports three vehicles, two technicals, weapons mounted, acknowledge, over.",
+      "nominal_time": "2026-12-08T06:08:00Z",
+      "grids": null,
+      "counts": [
+        "three",
+        "two"
+      ],
+      "equipment": [
+        "vehicles",
+        "technicals",
+        "weapons"
+      ],
+      "noisy": false,
+      "audio_file": "call-13-control.ogg"
+    },
+    {
+      "index": 14,
+      "mumble_user": "alpha1",
+      "callsign": "ALPHA 1",
+      "text": "Control, this is Alpha 1, acknowledged, at the bridge now, no further contact, over.",
+      "nominal_time": "2026-12-08T06:08:40Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-14-alpha1.ogg"
+    },
+    {
+      "index": 15,
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "text": "Alpha 1, Bravo 2, this is Control, stand down, net closed, out.",
+      "nominal_time": "2026-12-08T06:09:10Z",
+      "grids": null,
+      "counts": null,
+      "equipment": null,
+      "noisy": false,
+      "audio_file": "call-15-control.ogg"
+    }
+  ]
+}

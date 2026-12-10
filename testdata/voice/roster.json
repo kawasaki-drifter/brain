@@ -1,0 +1,19 @@
+{
+  "bindings": [
+    {
+      "mumble_user": "alpha1",
+      "callsign": "ALPHA 1",
+      "cot_uid": "BRAIN-TEST-ALPHA1"
+    },
+    {
+      "mumble_user": "bravo2",
+      "callsign": "BRAVO 2",
+      "cot_uid": "BRAIN-TEST-BRAVO2"
+    },
+    {
+      "mumble_user": "control",
+      "callsign": "CONTROL",
+      "cot_uid": "BRAIN-TEST-CONTROL"
+    }
+  ]
+}
