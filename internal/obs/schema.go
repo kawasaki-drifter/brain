@@ -89,8 +89,8 @@ func validateDetectionPayload(raw json.RawMessage) error {
 	if p.TrackID == "" {
 		return fmt.Errorf("%w: detection: missing track_id", ErrSchema)
 	}
-	if p.FramesEvID == "" {
-		return fmt.Errorf("%w: detection: missing frames_evidence_id", ErrSchema)
+	if p.TrackEvID == "" {
+		return fmt.Errorf("%w: detection: missing track_evidence_id", ErrSchema)
 	}
 	return nil
 }

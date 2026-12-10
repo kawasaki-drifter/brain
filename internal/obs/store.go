@@ -1,6 +1,7 @@
 package obs
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -39,6 +40,12 @@ type Store struct {
 
 	rejected map[Lane]int
 	lastRej  map[Lane]string
+
+	// blobConflicts counts PutBlob calls that found an existing blob under the same evidence ID
+	// with DIFFERENT content — round-2 fix (REVIEW.md finding 1): a keyframe collision used to be
+	// a silent `ON CONFLICT ... DO UPDATE`, so a second track sharing a (broken) key clobbered the
+	// first track's photo with no trace. PutBlob now refuses that write and counts it instead.
+	blobConflicts int
 }
 
 // Open decrypts sealedPath (if it exists) into a private 0700 working directory and opens it as
@@ -113,21 +120,56 @@ CREATE TABLE IF NOT EXISTS blobs (
 
 // PutBlob stores one binary artefact (phase-4 brief item 7: "one JPEG keyframe per track
 // segment") keyed by the evidence ID it is resolved from — the SAME sealed store and DEK as every
-// observation (no second store, no second custody story), overwriting any prior blob under the
-// same key (a keyframe is a derived artefact, not an observation; it has no append-only
-// obligation).
+// observation (no second store, no second custody story).
+//
+// Round-2 fix (REVIEW.md finding 1): this used to be an unconditional `ON CONFLICT ... DO
+// UPDATE`, so two distinct tracks that collided on one evidence ID (a bug now closed at the
+// caller — see obs.EvidenceIDForTrack's doc comment) silently clobbered each other's keyframe,
+// with no trace of the collision ever having happened. A second write under an existing ID is now
+// only ever allowed when it is byte-for-byte the SAME content (an idempotent re-send, e.g. a
+// caller retrying after a transient error) — ANY difference in bytes or content type is refused
+// as ErrBlobConflict and counted (BlobConflicts), never overwritten.
 func (s *Store) PutBlob(ctx context.Context, evidenceID, contentType string, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	var existingType string
+	var existingData []byte
+	row := s.db.QueryRowContext(ctx, `SELECT content_type, data FROM blobs WHERE evidence_id = ?`, evidenceID)
+	switch err := row.Scan(&existingType, &existingData); {
+	case err == nil:
+		if existingType == contentType && bytes.Equal(existingData, data) {
+			return nil // idempotent re-write of the same bytes under the same ID: not a conflict
+		}
+		s.blobConflicts++
+		return fmt.Errorf("%w: evidence ID %q already has a stored blob with different content", ErrBlobConflict, evidenceID)
+	case errors.Is(err, sql.ErrNoRows):
+		// no existing blob — fall through to insert
+	default:
+		return err
+	}
+
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO blobs (evidence_id, content_type, data) VALUES (?, ?, ?)
-		 ON CONFLICT(evidence_id) DO UPDATE SET content_type=excluded.content_type, data=excluded.data`,
+		`INSERT INTO blobs (evidence_id, content_type, data) VALUES (?, ?, ?)`,
 		evidenceID, contentType, data)
 	return err
 }
 
+// ErrBlobConflict is PutBlob's error when an evidence ID already has a blob stored under it with
+// different content — the store is unchanged when this is returned, same guarantee ErrRejected
+// gives for a schema-failed observation.
+var ErrBlobConflict = errors.New("obs: blob conflict")
+
+// BlobConflicts returns how many PutBlob calls hit ErrBlobConflict since Open (a snapshot for
+// /v1/status and tests — mirrors Rejected()).
+func (s *Store) BlobConflicts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.blobConflicts
+}
+
 // GetBlob resolves a blob by the evidence ID it was stored under. ok is false, err is nil, when
-// no blob exists for that ID (an honest miss, not an error — a detection's cited frames evidence
+// no blob exists for that ID (an honest miss, not an error — a detection's cited track evidence
 // ID may have no keyframe if it was never the first detection of a track segment).
 func (s *Store) GetBlob(ctx context.Context, evidenceID string) (data []byte, contentType string, ok bool, err error) {
 	s.mu.Lock()

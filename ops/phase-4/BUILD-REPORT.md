@@ -347,3 +347,231 @@ every file this phase touched. `go test ./...` has pre-existing failures in `ser
 
 Everything else in the brief's "video lane" scope and gate sections is built and green, per the
 table above and `make gate-phase4`'s own output.
+
+## Round 2 (2026-12-10, fix brief after REVIEW.md, commit 062e9aa, VERDICT: FAIL)
+
+Three findings, three fixes. All verified RED-before/GREEN-after on the actual code, not reasoned
+about — commands given below are exactly what was run.
+
+### Fix 1+2 — keyframe evidence collision (finding 1) + unimplemented `track` evidence kind (finding 2)
+
+**Root cause, restated:** `Door.keyframeEvIDFor` minted a keyframe's evidence ID with
+`obs.EvidenceIDForFrames(streamID, firstFrame, firstFrame)` — a key with no trackID in it. Two
+distinct tracks starting on the same frame of the same stream (exactly this phase's own fixture:
+both `v1`/`v2` visible from frame 0) produced the identical string, and the second track's write
+silently clobbered the first's keyframe.
+
+**Fix:** every detection now cites the design doc's `track` evidence kind
+(`obs.EvidenceIDForTrack(streamID, trackID, fFirst, fLast)`, already defined in phase 1, never
+called from product code until now), not `frames`. `DetectionPayload.FramesEvID` is renamed to
+`TrackEvID` (`track_evidence_id`); `Door.keyframeEvIDFor` mints it once per TrackID, at that
+track's first detection, with `fFirst == fLast ==` that first frame, and never recomputes it as
+the track continues. Full rationale for why the ID is minted once and never updated (it is BOTH
+the keyframe blob's storage key AND the one citation every detection on the track shares; both
+need stability) is in `obs.EvidenceIDForTrack`'s doc comment and
+`docs/design/observation-and-evidence.md` §4.1.1.
+
+**Segment-ID rule** (brief's explicit ask — "decide how the stored ID stays stable"): one evidence
+ID per TrackID, for the TrackID's whole life. This tracker's occlusion survival
+(`Tracker.Update`'s `missedFrames <= MaxAge` check, unchanged this round) already keeps a track's
+TrackID constant across a short gap — G-VID-2's own guarantee — so the SAME evidence ID covers the
+detections before and after the occlusion with zero extra code. A track NOT recovered within
+`MaxAge` is dropped, and the tracker assigns a brand-new TrackID on reappearance (a new object, as
+far as it can tell); that new TrackID naturally mints a brand-new, non-colliding evidence ID with
+a fresh first frame. That is "a new segment ID on re-acquisition after occlusion," and it falls
+straight out of the existing tracker behavior rather than needing a second code path.
+
+**G-VID-7 strengthened** (brief's explicit ask): it now additionally (a) independently re-derives
+each detection's expected evidence ID from that track's OWN first-seen frame (observed from the
+emitted detections themselves, not trusted from the field under test) and fails if the cited ID
+doesn't match exactly, and (b) explicitly checks no evidence ID is cited by two distinct TrackIDs
+(the reviewer's own collision probe, now run on every gate invocation).
+
+**Collision probe, before/after** (ground truth: `internal/testharness.GenerateVideoScenario`,
+both vehicles visible from frame 0):
+
+```
+BEFORE (REVIEW.md, HEAD 062e9aa — real code, unmodified):
+  evidence ID "ev:frames:patrol-1#0-0" is shared by 2 DISTINCT tracks: map[t1:true t2:true]
+  distinct evidence IDs: 1, distinct tracks: 2
+
+AFTER (this fix, same scenario, same real Door code):
+  distinct evidence IDs: 2, distinct tracks: 2   (no collision)
+```
+
+**Mutant, RED**: reverting `keyframeEvIDFor` to the old key
+(`obs.EvidenceIDForFrames(streamID, firstFrame, firstFrame)`, no trackID) was applied to a scratch
+copy and run against `TestGateVID7_EvidenceCitationResolves`:
+
+```
+--- FAIL: TestGateVID7_EvidenceCitationResolves
+    frame 0 track t1: cited evidence ID "ev:frames:patrol-1#0-0", want "ev:track:patrol-1/t1#0-0" ...
+    frame 0 track t2: cited evidence ID "ev:frames:patrol-1#0-0", want "ev:track:patrol-1/t2#0-0" ...
+    [... every subsequent frame of both tracks ...]
+    evidence ID "ev:frames:patrol-1#0-0" is shared by 2 DISTINCT tracks (collision): map[t1:true t2:true]
+FAIL
+```
+
+Both the independent-recomputation check and the explicit collision check fail on the mutant, as
+designed; reverted before committing.
+
+### `PutBlob` no longer silently overwrites (brief's explicit ask, closing finding 1's blast radius at the store layer too)
+
+`internal/obs/store.go`'s `PutBlob` used an unconditional `INSERT ... ON CONFLICT DO UPDATE`. It
+now reads the existing blob (if any) first: identical bytes under an existing ID is accepted as
+idempotent (a caller retrying after a transient error should not be penalized), but DIFFERENT
+content under an existing ID is refused (`ErrBlobConflict`) and counted (`Store.BlobConflicts()`),
+leaving the original blob untouched. New gate: `TestGateOBS6_BlobConflictNeverOverwrites`
+(`internal/obs/gate_test.go`) — writes once, re-writes the SAME bytes (accepted, conflict count
+stays 0), then writes DIFFERENT bytes under the same ID (refused, conflict count becomes 1, and
+`GetBlob` still returns the ORIGINAL bytes). Added to `docs/design/observation-and-evidence.md`
+§5 as G-OBS-6.
+
+### Fix 3 — publish path that bypasses ffmpeg and the grep (finding 3, mutant D7)
+
+Closed on both sides the brief asked for, neither keyed off literal tokens:
+
+**1. Live, automated half of G-VID-3.** New: `internal/testharness/rtspproxy.go`
+(`RTSPRecordingProxy`, `ByteCountingProxy`'s sibling — a transparent TCP relay that RECORDS the
+client→server byte stream instead of only counting it) and
+`internal/gate/gate_video_live_test.go` (`TestLiveVID3_RealFFmpegNeverSendsPublishMethods` — real
+`internal/door/video.Door`, real ffmpeg subprocess, pointed at the recording proxy in front of a
+real `brain-mediamtx` container). It parses every RTSP request line the client side actually sent
+and asserts the method set is `{OPTIONS, DESCRIBE, SETUP, PLAY, GET_PARAMETER, TEARDOWN}` and
+that no byte after the first `PLAY` request looks like an RTSP interleaved binary frame (`$`,
+RFC 2326 §10.12 — the shape RTP payload takes when sharing the TCP connection; a pulling client
+must never originate one). New orchestration script `scripts/gate-video-live.sh` brings the
+testbed and a real publisher (`cmd/videopub`) up, runs exactly this test, and always tears both
+down (`trap ... EXIT`) — propagating failure, never swallowing it. Per the brief: an empty or
+incomplete capture is `t.Fatal`/`t.Error`, never `t.Skip` — verified by hand both ways: with the
+container running, `TestLiveVID3_...` passes against real ffmpeg (methods seen:
+`[OPTIONS DESCRIBE SETUP PLAY ...]`); with the container removed, it fails loudly
+("no bytes captured ... this gate FAILS, it does not skip") rather than reporting a false green.
+Named so it does NOT match `gate_video_test.go`'s own `-run 'TestGateVID'` invocation (which runs
+hermetically, before the live script brings the container up) — `Makefile`'s `gate-phase4` target
+runs the hermetic `TestGateVID*` tests first, then `scripts/gate-video-live.sh` separately.
+
+**2. Structural, type-resolved audit.** New: `scripts/netaudit` (`go/packages` + `go/types`,
+new dependency `golang.org/x/tools` — BSD-3-Clause, same licence family as the stdlib's own
+sibling repos, vendored, dev-tool-only, never linked into any product binary). It loads
+`internal/door/video` and whatever it imports from `brain/...` (just `internal/obs`) WITH type
+information, and for every call expression in non-test source resolves — by `go/types`, never by
+source text — whether it is: a direct call to a known network-dial function/method (`net.Dial*`,
+`(*net.Dialer).Dial*`, `crypto/tls.Dial*`, `net/http`'s `Get`/`Post`/`Head`/`PostForm`/
+`(*Client).Do` etc.), an `os/exec.Command`/`CommandContext` call (always required to carry an
+explicit allow marker, never inferred safe from its argument text), or a call to a `Write*`-named
+method whose receiver's STATIC type implements `net.Conn` or `net.PacketConn` (checked via
+`types.Implements` against the real interface types loaded from package `net`, not by the
+receiver's declared name — this is what makes it immune to a renamed import alias or a locally
+wrapped type). Anything flagged fails UNLESS its source line carries a `-allow:` marker comment;
+the tool recognizes the existing `gate-prd1-allow:` marker on `internal/door/video`'s
+`countingUDPConn` write methods (already present, reused rather than inventing a second
+convention) plus a new `netaudit-allow:` marker added to the one legitimate
+`exec.CommandContext(ctx, "ffmpeg", BuildFFmpegArgs(...)...)` call in `door.go`.
+
+Verified against the review's own mutant shape before trusting it: a goroutine added to
+`runFFmpeg` that `net.Dial`s the RTSP host directly and `.Write()`s a hand-assembled
+`ANNOUNCE`-shaped request, never touching `exec.Command`/`BuildFFmpegArgs` or any forbidden
+literal token (REVIEW.md's exact D7) —
+
+```
+netaudit: FAIL — outbound-network-capable call(s) with no allow-list marker:
+  .../door.go:176:16: net.Dial — opens an outbound network connection
+  .../door.go:182:3: *.Write(...) — writes to a net.Conn/net.PacketConn-implementing value
+  .../door.go:184:9: os/exec.CommandContext — spawns a subprocess ...
+```
+
+— goes RED exactly where D7 sailed through `go build`, `gate-prd3.sh`, and
+`TestGateVID3_FFmpegArgsNeverPublish` clean (REVIEW.md's own finding). Reverted before committing.
+Also verified it does NOT false-positive on ordinary package-level calls shaped like a method
+(`os.WriteFile`, which matched the naive version of the `Write*`-regex check before the audit was
+taught to recognize a package-qualifier selector and skip it) and that removing the
+`gate-prd1-allow:` marker from `countingUDPConn`'s own `c.udp.Write(b)` line makes the tool flag
+that exact line, confirming the allow-list path is load-bearing, not merely present.
+
+`Makefile`'s `gate-phase4` target now runs, in order: the hermetic `TestGateVID*` suite,
+`gate-prd3.sh` (unchanged), `go run ./scripts/netaudit ./internal/door/video/...`, then
+`scripts/gate-video-live.sh` (brings the testbed up, runs the live check, tears it down). Full
+chain verified green end to end on this machine, including clean container teardown afterward
+(`colima nerdctl -- ps -a` shows no `brain-mediamtx` left over).
+
+### New dependency and licence (round 2)
+
+| Dependency | Licence | Why |
+|---|---|---|
+| `golang.org/x/tools` (`go/packages`, `go/types` use only) | BSD-3-Clause | `scripts/netaudit`'s structural audit — a dev-time tool under `scripts/`, never imported by any product binary |
+| `golang.org/x/mod`, `golang.org/x/sync` (indirect, pulled in by `golang.org/x/tools`) | BSD-3-Clause | transitive, same dev-tool-only boundary |
+
+`go mod vendor` run; `vendor/modules.txt` updated; `GOFLAGS=-mod=vendor GOPROXY=off go build ./...`
+and `go vet ./...` both confirmed clean offline after vendoring (same posture as every prior
+phase's new dependency).
+
+### Gate results (round 2, this machine)
+
+```
+$ export PATH="$HOME/.local/go/bin:$PATH" GOFLAGS=-mod=vendor GOPROXY=off
+$ make gate-phase4
+... (gate-phase2, gate-phase3 unchanged, ALL GREEN) ...
+go test ./internal/gate/... -run 'TestGateVID' -v
+--- PASS: TestGateVID1_GeoRegistrationWithinTolerance   mean error 0.087m, max error 0.115m
+--- PASS: TestGateVID2_TrackPersistsThroughOcclusion
+--- PASS: TestGateVID3_FFmpegArgsNeverPublish
+--- PASS: TestGateVID4_KLVChecksum
+--- PASS: TestGateVID5_WrongDigestRefused
+--- PASS: TestGateVID7_EvidenceCitationResolves
+./scripts/gate-prd3.sh
+gate-prd3: PASS — no publish-side media call reachable in brain's product video code
+go run ./scripts/netaudit ./internal/door/video/...
+netaudit: PASS — no un-allow-listed outbound-network-capable call in scope
+./scripts/gate-video-live.sh
+video-testbed-up: ...
+--- PASS: TestLiveVID3_RealFFmpegNeverSendsPublishMethods
+gate-phase4: ALL GREEN
+```
+
+Also re-ran `go test ./internal/... -run 'Gate' -v` (the full phase2+3+4 hermetic sweep) and
+`internal/obs`'s own `TestGateOBS6_BlobConflictNeverOverwrites` — all green. `gofmt -l` clean on
+every file this round touched. `GOFLAGS=-mod=vendor GOPROXY=off go build ./...` and `go vet ./...`
+both clean.
+
+`go test ./...` (no `-run` filter, no live testbed) still has the SAME pre-existing,
+unrelated-to-this-phase failures `go build`/`git stash` already showed present on `main` before
+phase 4's first commit (`services/knowledge`'s inherited census/probe tests, and — not previously
+enumerated in this report, but confirmed identically present on an unmodified `phase-4` HEAD via
+`git stash` — `api/grounding`'s own fixture-dependent tests, e.g. ones that read a shipped
+grounding corpus not present on this machine). It also now fails
+`TestLiveVID3_RealFFmpegNeverSendsPublishMethods` when run bare, because that test's whole point
+(per the brief) is to fail, not skip, when its live testbed precondition isn't met — this is by
+design, the same way the pre-existing failures are pre-existing: `go test ./...` without
+preconditions was never a green command on this repo, and `make gate-phase4` (which brings the
+testbed up itself) is the command this phase's "done" is measured against.
+
+### Judgement calls (round 2)
+
+1. **The track evidence ID is minted once, at mint time, with `fFirst == fLast ==` the track's
+   first frame, and never recomputed as the track's frame range grows.** Covered above in full —
+   the ID is a stable key for two different jobs (blob storage key, shared citation), both of
+   which break if it changes mid-track. `docs/design/observation-and-evidence.md` §4.1.1 records
+   this as the kind's intended reading: `track`'s resolution is by trackID identity, not by
+   frame-range containment the way `frames` works.
+2. **`PutBlob`'s identical-bytes re-write is accepted, not just "any second write is an error."**
+   A caller retrying after a transient I/O error (timeout, disk full, etc.) re-sending the exact
+   same keyframe must not be treated as a collision; only a DIFFERENT payload under an existing ID
+   is evidence of an actual key collision.
+3. **The live RTSP check's allow-list is {OPTIONS, DESCRIBE, SETUP, PLAY, GET_PARAMETER,
+   TEARDOWN}, not a narrower set.** `GET_PARAMETER` is mediamtx's / ffmpeg's own keep-alive
+   mechanism during a long pull and is not publish-shaped; excluding it would make the gate flaky
+   on a real long-running session without closing any actual gap CLAUDE.md rule 3 cares about.
+4. **`scripts/netaudit`'s scope is `internal/door/video/...` only (which pulls in
+   `internal/obs` transitively), not the whole repo.** The brief's own wording scopes fix 3's
+   structural audit to "every call in `internal/door/video/**` (and anything they import from
+   brain)" — widening it repo-wide would require building an allow-list for every other door's
+   already-reviewed, already-gated write paths (TAK's `countingConn`, Mumble's receive-only
+   listener) with no round-2 finding motivating that scope increase; narrow and precise beats
+   broad and newly-noisy for a tool whose failure mode is a hard gate stop.
+5. **`os/exec.Command`/`CommandContext` is ALWAYS flagged by `scripts/netaudit` unless
+   allow-listed, never cleared by inspecting its arguments.** A "network-looking argument"
+   heuristic would have to special-case brain's OWN legitimate ffmpeg call (whose arguments
+   legitimately include an `rtsp://` URL) while still catching a disguised one — an explicit,
+   human-reviewed allow marker on the one legitimate call site is simpler and cannot be fooled by
+   argument obfuscation the way a content heuristic could.

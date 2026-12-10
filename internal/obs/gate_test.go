@@ -3,6 +3,7 @@ package obs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -144,6 +145,46 @@ func TestGateOBS4_TSourceNeverFromTReceipt(t *testing.T) {
 		if row.ObsID == o.ObsID && row.TSource != nil {
 			t.Fatalf("stored t_source is not nil after reload: %v (t_receipt=%v)", *row.TSource, row.TReceipt)
 		}
+	}
+}
+
+// G-OBS-6 (round-2 fix, REVIEW.md finding 1): PutBlob never silently overwrites an evidence ID
+// with different content. A second write under an existing ID with DIFFERENT bytes is refused
+// (ErrBlobConflict) and counted, leaving the original blob in place; the identical bytes written
+// again under the same ID is accepted as idempotent, not a conflict (a caller retrying after a
+// transient error must not be penalized for repeating itself).
+func TestGateOBS6_BlobConflictNeverOverwrites(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	const evID = "ev:track:patrol-1/t1#0-0"
+
+	if err := s.PutBlob(ctx, evID, "image/jpeg", []byte("first track's keyframe")); err != nil {
+		t.Fatalf("PutBlob (first write): %v", err)
+	}
+
+	if err := s.PutBlob(ctx, evID, "image/jpeg", []byte("first track's keyframe")); err != nil {
+		t.Errorf("PutBlob (identical re-write) = %v, want nil (idempotent, not a conflict)", err)
+	}
+	if got := s.BlobConflicts(); got != 0 {
+		t.Errorf("BlobConflicts = %d after an identical re-write, want 0", got)
+	}
+
+	// A second, DISTINCT track's content landing on the SAME evidence ID — the exact shape of
+	// REVIEW.md finding 1's collision, were it ever to recur — must be refused, not applied.
+	err := s.PutBlob(ctx, evID, "image/jpeg", []byte("a DIFFERENT track's keyframe"))
+	if !errors.Is(err, ErrBlobConflict) {
+		t.Fatalf("PutBlob (conflicting write) = %v, want ErrBlobConflict", err)
+	}
+	if got := s.BlobConflicts(); got != 1 {
+		t.Errorf("BlobConflicts = %d, want 1", got)
+	}
+
+	data, _, ok, err := s.GetBlob(ctx, evID)
+	if err != nil || !ok {
+		t.Fatalf("GetBlob after a refused conflict: ok=%v err=%v", ok, err)
+	}
+	if string(data) != "first track's keyframe" {
+		t.Errorf("GetBlob after a refused conflict = %q, want the ORIGINAL bytes unchanged", data)
 	}
 }
 

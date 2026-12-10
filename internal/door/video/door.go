@@ -110,7 +110,7 @@ type Door struct {
 
 	mu                sync.Mutex
 	klvHistory        []obs.KLVPayload  // bounded ring of recently decoded KLV, newest last
-	trackKeyframeEvID map[string]string // track ID -> the frames evidence ID its keyframe was stored under
+	trackKeyframeEvID map[string]string // track ID -> the track evidence ID its keyframe was stored under (minted once, see keyframeEvIDFor)
 }
 
 // klvMatchToleranceMs is how far a frame's own PTS may be from a decoded KLV packet's PTS and
@@ -172,7 +172,7 @@ func BuildFFmpegArgs(rtspURL string, w, h int, fps float64) []string {
 }
 
 func (d *Door) runFFmpeg(ctx context.Context, store BlobStore) {
-	cmd := exec.CommandContext(ctx, "ffmpeg", BuildFFmpegArgs(d.cfg.RTSPURL, d.cfg.Width, d.cfg.Height, d.cfg.FPS)...)
+	cmd := exec.CommandContext(ctx, "ffmpeg", BuildFFmpegArgs(d.cfg.RTSPURL, d.cfg.Width, d.cfg.Height, d.cfg.FPS)...) // netaudit-allow: the one ffmpeg pull, argv built only by BuildFFmpegArgs (never an output URL)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		log.Printf("video: %s: ffmpeg stdout pipe: %v", d.cfg.StreamID, err)
@@ -241,7 +241,7 @@ func (d *Door) ProcessFrame(ctx context.Context, store BlobStore, frame int, rgb
 	klv := d.nearestKLV(ptsMs)
 
 	for _, td := range tracked {
-		framesEvID := d.keyframeEvIDFor(ctx, store, td, frame, rgb)
+		trackEvID := d.keyframeEvIDFor(ctx, store, td, rgb)
 
 		payload := obs.DetectionPayload{
 			StreamID:      d.cfg.StreamID,
@@ -253,7 +253,7 @@ func (d *Door) ProcessFrame(ctx context.Context, store BlobStore, frame int, rgb
 			TrackID:       td.TrackID,
 			ModelName:     d.cfg.ModelName,
 			WeightsDigest: d.cfg.WeightsDigest,
-			FramesEvID:    framesEvID,
+			TrackEvID:     trackEvID,
 		}
 		if klv != nil {
 			if g, err := Geocoded(*klv, td.Box, d.cfg.Width, d.cfg.Height, d.cfg.GroundElevM); err == nil {
@@ -268,7 +268,7 @@ func (d *Door) ProcessFrame(ctx context.Context, store BlobStore, frame int, rgb
 		d.Items <- obs.Input{
 			Lane:       obs.LaneDetection,
 			Door:       obs.DoorVideo,
-			EvidenceID: framesEvID,
+			EvidenceID: trackEvID,
 			Payload:    raw,
 			Producer: obs.Producer{
 				Kind: "model", Capability: "detect",
@@ -278,13 +278,15 @@ func (d *Door) ProcessFrame(ctx context.Context, store BlobStore, frame int, rgb
 	}
 }
 
-// keyframeEvIDFor returns the frames evidence ID every detection of td's track cites: the FIRST
-// frame that track was seen on (its "keyframe" frame), stored exactly once per track segment —
-// phase-4 brief item 7 ("one JPEG keyframe per track segment") and G-VID-7 ("every detection
-// cites a frames evidence ID that resolves to a stored keyframe"), satisfied by construction
-// because every detection of the same track is given the SAME evidence ID, the one the keyframe
-// was actually stored under.
-func (d *Door) keyframeEvIDFor(ctx context.Context, store BlobStore, td TrackedDetection, frame int, rgb []byte) string {
+// keyframeEvIDFor returns the TRACK evidence ID every detection of td's track cites
+// (obs.EvidenceIDForTrack, keyed by td.TrackID — round-2 fix: this used to be a "frames" ID keyed
+// only by stream+first-frame, which a second track starting on the same frame collided on; see
+// that function's doc comment for the full stability rule). Minted exactly once per TrackID, on
+// its first detection, and cached in trackKeyframeEvID so every later detection on the same track
+// — including across an occlusion this tracker survives — cites the identical string, the one the
+// keyframe was actually stored under (phase-4 brief item 7, "one JPEG keyframe per track
+// segment"; G-VID-7, "every detection cites an evidence ID that resolves to a stored keyframe").
+func (d *Door) keyframeEvIDFor(ctx context.Context, store BlobStore, td TrackedDetection, rgb []byte) string {
 	d.mu.Lock()
 	evID, known := d.trackKeyframeEvID[td.TrackID]
 	d.mu.Unlock()
@@ -292,10 +294,15 @@ func (d *Door) keyframeEvIDFor(ctx context.Context, store BlobStore, td TrackedD
 		return evID
 	}
 
-	evID = obs.EvidenceIDForFrames(d.cfg.StreamID, td.FirstFrame, td.FirstFrame)
+	evID = obs.EvidenceIDForTrack(d.cfg.StreamID, td.TrackID, td.FirstFrame, td.FirstFrame)
 	if jpegBytes, err := encodeJPEG(rgb, d.cfg.Width, d.cfg.Height); err != nil {
 		log.Printf("video: %s: encode keyframe for track %s: %v", d.cfg.StreamID, td.TrackID, err)
 	} else if err := store.PutBlob(ctx, evID, "image/jpeg", jpegBytes); err != nil {
+		// A conflict here (PutBlob refusing to overwrite different bytes under an existing ID)
+		// would mean two DISTINCT tracks minted the identical evidence ID — exactly the collision
+		// this round's fix closes by construction (trackID is part of the key), so in practice
+		// this is store-level corruption or a reused TrackID, not a reachable code path today;
+		// logged and counted (Store.BlobConflicts), never silently overwritten either way.
 		log.Printf("video: %s: store keyframe for track %s: %v", d.cfg.StreamID, td.TrackID, err)
 	}
 

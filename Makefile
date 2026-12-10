@@ -44,21 +44,31 @@ gate-phase3: gate-phase2
 videogen:
 	$(GO) run ./cmd/videogen
 
-# make gate-phase4: one command, hermetic — G-VID-1/2/4/5/7 (internal/gate/gate_video_test.go) run
+# make gate-phase4: one command — G-VID-1/2/4/5/7 (internal/gate/gate_video_test.go) run
 # internal/door/video's REAL code (Door.ProcessFrame/RecordKLV, the real Tracker, the real
 # Geocoded, the real KLV codec) against internal/testharness.GenerateVideoScenario and
 # testharness.DetectorDouble — no live container, same split gate-phase2/3's own doubles draw
-# (ops/phase-4/BUILD-REPORT.md "gate scope"). G-VID-3's static half is scripts/gate-prd3.sh; its
-# dynamic half (does a real ffmpeg RTSP session ever send ANNOUNCE/RECORD against a live
-# brain-mediamtx container) and G-VID-6 (real RF-DETR fps) are non-hermetic measurements made by
-# hand with `make video-testbed-up` + cmd/videobench, recorded in ops/phase-4/BUILD-REPORT.md —
-# not required by this target. It needs the ONNX Runtime library and the pinned RF-DETR model
-# fetched to ~/.brain/models — an environment precondition, the same way gate-phase3 needs
-# whisper-cli and its own pinned model.
+# (ops/phase-4/BUILD-REPORT.md "gate scope"). G-VID-3 has THREE layers, all required here as of
+# round 2: the static argv check (TestGateVID3_FFmpegArgsNeverPublish, inside the TestGateVID run
+# above), the grep audit (scripts/gate-prd3.sh), and now the LIVE audit
+# (scripts/gate-video-live.sh — a real ffmpeg RTSP session against a real brain-mediamtx
+# container through a recording proxy, asserting the real methods sent; brings its own testbed up
+# and down, fails hard rather than skipping if that testbed does not come up) plus the structural,
+# type-resolved audit of every outbound-network-capable call reachable from internal/door/video
+# (scripts/netaudit — go/packages + go/types, catches a call that bypasses BuildFFmpegArgs/argv
+# entirely, which the other three layers cannot: REVIEW.md mutant D7). G-VID-6 (real RF-DETR fps)
+# is still a non-hermetic measurement made by hand with `make video-testbed-up` + cmd/videobench,
+# recorded in ops/phase-4/BUILD-REPORT.md — not required by this target. It needs the ONNX Runtime
+# library and the pinned RF-DETR model fetched to ~/.brain/models — an environment precondition,
+# the same way gate-phase3 needs whisper-cli and its own pinned model; colima running is a
+# precondition for the live RTSP check, the same way it already is for gate-phase3's
+# brain-murmur-adjacent live demos.
 gate-phase4: gate-phase3
 	@test -f testdata/video/clip.ts || (echo "testdata/video/clip.ts missing — run 'make videogen' (needs ffmpeg) or restore the committed fixture" >&2; exit 1)
 	$(GO) test ./internal/gate/... -run 'TestGateVID' -v
 	./scripts/gate-prd3.sh
+	$(GO) run ./scripts/netaudit ./internal/door/video/...
+	./scripts/gate-video-live.sh
 	@echo "gate-phase4: ALL GREEN"
 
 testbed-up:

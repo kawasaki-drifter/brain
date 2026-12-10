@@ -79,6 +79,35 @@ assumed.
 | `sensor` | `<sensor_id>@<t_source>` | `ev:sensor:seismic-03@2026-12-08T14:01:58Z` | the reading |
 | `rule` | `<rule_id>@<t_receipt>` | `ev:rule:area-entry/BRIDGE@2026-12-08T14:04:31Z` | the firing and its inputs |
 
+### 4.1.1 Track evidence ID stability (phase-4 round 2)
+
+The `track` kind's key embeds a frame range (`#<f_first>-<f_last>`) but, unlike `frames`, that
+range is not a closed interval every citing detection's own frame must fall inside — `frames`'
+whole point is "detections and KLV IN that range"; `track`'s is "the detections OF one tracked
+object," identified by trackID, not by frame-window membership. A track's frame range only grows
+while it is being tracked, and the same ID string has to serve two jobs that would otherwise
+conflict: it is the storage key for the track's one keyframe blob, AND it is the one citation every
+detection on that track shares. Both uses need the string to be stable, so brain mints it exactly
+ONCE, at the track's first detection, with `f_first == f_last ==` that first frame, and never
+recomputes it as the track continues.
+
+This is also what fixes phase-4 round 1's finding 1 (a real evidence-ID collision — see
+`ops/phase-4/BUILD-REPORT.md` "Round 2"): the collision happened because the OLD code minted a
+`frames`-kind ID from `(stream_id, first_frame)` alone, with no trackID in the key, so two
+DISTINCT tracks starting on the same frame of the same stream collided on one slot — the second
+track's keyframe silently overwrote the first's. Folding the trackID into the key (what
+`EvidenceIDForTrack` was always meant for) makes that collision structurally impossible: two
+different trackIDs can never produce the same string, whatever frame either started on.
+
+Occlusion and re-acquisition fall out of this rule for free, with no extra bookkeeping: a track
+this phase's tracker survives through a short gap (`internal/door/video.Tracker`'s `MaxAge`) keeps
+the SAME trackID for the whole gap, so the SAME evidence ID covers the detections before and
+after it — one segment, which is G-VID-2's own guarantee. A track NOT recovered within `MaxAge` is
+dropped, and the tracker assigns a brand-new trackID on reappearance (a new object, as far as the
+tracker can tell) — which naturally mints a brand-new track evidence ID with a fresh first frame.
+That is this scheme's "new segment ID on re-acquisition after occlusion," with no separate
+re-acquisition code path to get wrong.
+
 ### 4.2 Door independence
 
 The evidence ID never contains the door or the Kafka offset. The same CoT event received from the TAK server
@@ -103,6 +132,9 @@ A claim that fails any of these is shown as UNKNOWN with the failed check named.
 - G-OBS-3 No observation is ever mutated; a supersede leaves both.
 - G-OBS-4 `t_source` is never filled from `t_receipt`.
 - G-OBS-5 brain sends zero CoT bytes to the TAK server across a full replay (packet capture).
+- G-OBS-6 (phase 4 round 2) `PutBlob` never silently overwrites an evidence ID's stored blob with
+  different content; a conflicting second write is refused and counted, the original is
+  unchanged.
 - G-EV-1 A mutant claim citing a non-existent evidence ID is refused.
 - G-EV-2 A mutant claim whose grid is not in its evidence is refused.
 - G-EV-3 The seal key tag and access group in use are brain's, never superConductor's.

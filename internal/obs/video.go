@@ -3,14 +3,30 @@ package obs
 import "fmt"
 
 // EvidenceIDForFrames derives the design doc §4.1 "frames" evidence ID: a frame range on one
-// stream. Detections and KLV observations in the same range cite the same ID, so a track's
-// evidence and the KLV that geo-registered it are both reachable from one key (G-VID-7).
+// stream. This package's only product caller (Door.RecordKLV) always passes fFirst == fLast ==
+// the KLV packet's own decoded frame, so the range genuinely contains the one observation citing
+// it — never used for a track's keyframe (that collided across tracks starting on the same frame;
+// see EvidenceIDForTrack and ops/phase-4/BUILD-REPORT.md "Round 2").
 func EvidenceIDForFrames(streamID string, fFirst, fLast int) string {
 	return fmt.Sprintf("ev:frames:%s#%d-%d", streamID, fFirst, fLast)
 }
 
 // EvidenceIDForTrack derives the design doc §4.1 "track" evidence ID: every detection of one
 // tracked object on one stream, across the frame range it was tracked.
+//
+// Stability rule (round-2 fix, recorded here and in docs/design/observation-and-evidence.md
+// §4.1): this ID is a stable key — it is both a track's keyframe blob's storage key AND the one
+// string every detection on that track cites, so it must not change while the track is alive.
+// Callers mint it ONCE, at the track's first detection, with fFirst == fLast == that first frame,
+// and never recompute it as the track continues (a track's frame range only grows, so recomputing
+// per detection would mean every detection getting its own distinct ID, defeating "the detections
+// of one tracked object" as one citable fact). Because the trackID is part of the key, two tracks
+// that start on the same frame of the same stream can never collide (Finding 1, round 1 review).
+// A short occlusion the tracker survives (internal/door/video.Tracker's MaxAge) keeps the SAME
+// trackID, so the SAME evidence ID covers the whole segment including the gap (G-VID-2); a track
+// dropped and re-acquired as a NEW trackID after MaxAge naturally mints a brand-new evidence ID
+// with a fresh first frame — that is this scheme's "new segment ID on re-acquisition", with no
+// extra bookkeeping required.
 func EvidenceIDForTrack(streamID, trackID string, fFirst, fLast int) string {
 	return fmt.Sprintf("ev:track:%s/%s#%d-%d", streamID, trackID, fFirst, fLast)
 }
@@ -106,5 +122,10 @@ type DetectionPayload struct {
 	Geo           *GeoPoint `json:"geo,omitempty"`
 	ModelName     string    `json:"model_name"`
 	WeightsDigest string    `json:"weights_digest"`
-	FramesEvID    string    `json:"frames_evidence_id"` // the "frames" evidence ID this cites
+	// TrackEvID is the "track" evidence ID (§4.1) this detection cites — EvidenceIDForTrack keyed
+	// by this detection's OWN TrackID, so two distinct tracks can never collide on one slot
+	// (round-2 fix: this field used to carry a "frames" ID keyed only by stream+first-frame,
+	// which two tracks starting on the same frame of the same stream shared — see
+	// ops/phase-4/BUILD-REPORT.md "Round 2" and docs/design/observation-and-evidence.md §4.1).
+	TrackEvID string `json:"track_evidence_id"`
 }

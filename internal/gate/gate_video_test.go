@@ -2,9 +2,14 @@
 // unmodified internal/door/video code (Door.ProcessFrame/RecordKLV, the real Tracker, the real
 // Geocoded, the real KLV codec) over internal/testharness.GenerateVideoScenario and
 // testharness.DetectorDouble — no ffmpeg, no network, mirroring gate-phase2/3's doubles. G-VID-5
-// is hermetic against services/detect. G-VID-3 and G-VID-6 need a live brain-mediamtx container
-// and real model/library files on disk — an environment precondition, the same way G-VOX-6
-// needed whisper-cli and a fetched model.
+// is hermetic against services/detect. G-VID-3's static half (TestGateVID3_FFmpegArgsNeverPublish,
+// below) is hermetic too; its LIVE half (a real ffmpeg RTSP session against a real brain-mediamtx
+// container) is TestLiveVID3_RealFFmpegNeverSendsPublishMethods in gate_video_live_test.go — kept
+// in a separate file and named so it does NOT match this file's own `-run 'TestGateVID'`
+// invocation (Makefile's gate-phase4 target runs it separately, via scripts/gate-video-live.sh,
+// which brings the container up first). G-VID-6 also needs a live container plus real model/
+// library files on disk — an environment precondition, the same way G-VOX-6 needed whisper-cli
+// and a fetched model.
 package gate
 
 import (
@@ -337,8 +342,17 @@ func videoTestArtifactPaths(t *testing.T) (ortLib, model string) {
 	return ortLib, model
 }
 
-// TestGateVID7_EvidenceCitationResolves: every detection cites a frames evidence ID that
-// resolves to a stored keyframe and to KLV within the frame's time window.
+// TestGateVID7_EvidenceCitationResolves: every detection cites a track evidence ID that resolves
+// to a stored keyframe belonging to the SAME track that cites it, and to KLV within the frame's
+// time window. Strengthened in phase-4 round 2 (REVIEW.md finding 1 — a real evidence-ID
+// collision across two distinct tracks that shared a start frame) with two checks a resolves-to-
+// SOMETHING check alone cannot catch:
+//   - no evidence ID is ever cited by more than one distinct track (the reviewer's own collision
+//     probe, run here on every gate invocation rather than by hand);
+//   - the cited ID is independently re-derived from THIS track's own (stream, trackID, first
+//     frame) and must match exactly — not merely "looks like a track ID" — which fails loudly if
+//     a future change reverts to a key that ignores trackID (round-1's actual bug) or otherwise
+//     drifts from obs.EvidenceIDForTrack's contract.
 func TestGateVID7_EvidenceCitationResolves(t *testing.T) {
 	sc, store, items := driveVideoScenario(t)
 	dets := detectionPayloads(t, items)
@@ -361,14 +375,37 @@ func TestGateVID7_EvidenceCitationResolves(t *testing.T) {
 		t.Fatal("no KLV observations at all")
 	}
 
+	// firstFrameOf[trackID] is that track's own first-seen frame, observed independently from the
+	// emitted detections themselves (not read off any field this test is meant to be checking) —
+	// Door processes frames in increasing order, so a track's first appearance IN OUTPUT ORDER is
+	// its first frame, the same value Tracker.Update records as firstFrame when the track began.
+	firstFrameOf := map[string]int{}
+	for _, p := range dets {
+		if _, seen := firstFrameOf[p.TrackID]; !seen {
+			firstFrameOf[p.TrackID] = p.Frame
+		}
+	}
+
+	evIDTracks := map[string]map[string]bool{} // evidence ID -> set of distinct trackIDs citing it
 	frameDurMs := int64(1000 / sc.FPS)
 	for _, p := range dets {
-		if p.FramesEvID == "" {
-			t.Errorf("frame %d track %s: no frames evidence ID cited", p.Frame, p.TrackID)
+		if p.TrackEvID == "" {
+			t.Errorf("frame %d track %s: no track evidence ID cited", p.Frame, p.TrackID)
 			continue
 		}
-		if _, ok := store.get(p.FramesEvID); !ok {
-			t.Errorf("frame %d track %s: cited frames evidence ID %q has no stored keyframe", p.Frame, p.TrackID, p.FramesEvID)
+		if evIDTracks[p.TrackEvID] == nil {
+			evIDTracks[p.TrackEvID] = map[string]bool{}
+		}
+		evIDTracks[p.TrackEvID][p.TrackID] = true
+
+		want := obs.EvidenceIDForTrack(p.StreamID, p.TrackID, firstFrameOf[p.TrackID], firstFrameOf[p.TrackID])
+		if p.TrackEvID != want {
+			t.Errorf("frame %d track %s: cited evidence ID %q, want %q (derived from this track's own first frame %d)",
+				p.Frame, p.TrackID, p.TrackEvID, want, firstFrameOf[p.TrackID])
+		}
+
+		if _, ok := store.get(p.TrackEvID); !ok {
+			t.Errorf("frame %d track %s: cited evidence ID %q has no stored keyframe", p.Frame, p.TrackID, p.TrackEvID)
 		}
 		found := false
 		for _, k := range klvByPTS {
@@ -379,6 +416,12 @@ func TestGateVID7_EvidenceCitationResolves(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("frame %d track %s: no KLV observation within this frame's time window (pts=%d)", p.Frame, p.TrackID, p.PTS)
+		}
+	}
+
+	for evID, tracks := range evIDTracks {
+		if len(tracks) > 1 {
+			t.Errorf("evidence ID %q is shared by %d DISTINCT tracks (collision): %v", evID, len(tracks), tracks)
 		}
 	}
 }

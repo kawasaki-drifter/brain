@@ -54,7 +54,7 @@ func NewTracker(maxAge int, iouThreshold float64) *Tracker {
 type TrackedDetection struct {
 	obs.Detection
 	TrackID    string
-	FirstFrame int // the track's first frame, for frames-evidence-ID assembly
+	FirstFrame int // the track's first frame, for track-evidence-ID assembly (obs.EvidenceIDForTrack)
 }
 
 // Update advances the tracker by one frame: predicts every active track's position, greedily

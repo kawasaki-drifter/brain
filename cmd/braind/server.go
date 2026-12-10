@@ -348,7 +348,7 @@ type trackSummary struct {
 	Confidence    float64      `json:"confidence"`
 	ModelName     string       `json:"model_name"`
 	WeightsDigest string       `json:"weights_digest"`
-	EvidenceID    string       `json:"evidence_id"` // the frames evidence ID this track's keyframe is stored under
+	EvidenceID    string       `json:"evidence_id"` // the track evidence ID this track's keyframe is stored under
 	Trail         [][2]float64 `json:"trail"`       // [lat,lon] per geo-registered detection, in frame order
 	LastErrM      float64      `json:"last_err_m"`
 }
@@ -375,7 +375,7 @@ func (s *server) handleDetections(w http.ResponseWriter, r *http.Request) {
 		key := p.StreamID + "/" + p.TrackID
 		t := byTrack[key]
 		if t == nil {
-			t = &trackSummary{StreamID: p.StreamID, TrackID: p.TrackID, EvidenceID: p.FramesEvID}
+			t = &trackSummary{StreamID: p.StreamID, TrackID: p.TrackID, EvidenceID: p.TrackEvID}
 			byTrack[key] = t
 			order = append(order, key)
 		}
