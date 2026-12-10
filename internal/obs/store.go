@@ -31,10 +31,10 @@ import (
 // services/seal/sealedstore.go models is honoured; they just do not share one file. §2-§4 of the
 // design doc constrain the RECORD shape and evidence IDs, not the file layout.
 type Store struct {
-	mu       sync.Mutex
-	db       *sql.DB
-	dek      []byte
-	workPath string
+	mu         sync.Mutex
+	db         *sql.DB
+	dek        []byte
+	workPath   string
 	sealedPath string
 
 	rejected map[Lane]int

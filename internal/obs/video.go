@@ -66,10 +66,10 @@ type KLVPayload struct {
 // GeoPoint is a detection's box-centre projected to the ground, with an error estimate in
 // metres (phase-4 brief item 6). Nil when no KLV was available to project with.
 type GeoPoint struct {
-	Lat    float64 `json:"lat"`
-	Lon    float64 `json:"lon"`
-	ErrM   float64 `json:"err_m"`
-	ElevM  float64 `json:"elev_m"` // ground elevation the projection assumed
+	Lat   float64 `json:"lat"`
+	Lon   float64 `json:"lon"`
+	ErrM  float64 `json:"err_m"`
+	ElevM float64 `json:"elev_m"` // ground elevation the projection assumed
 }
 
 // Box is a detection's bounding box in pixel coordinates of the decoded frame, centre + size
