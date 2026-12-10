@@ -136,8 +136,12 @@ var gridOrCountRe = regexp.MustCompile(`\b\d{3,}\b`)
 // package's claims are never ASR output, so it is re-derived here rather than imported).
 var countWordRe = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten)\b`)
 
-// callsignLikeRe finds a "Word digit" token shaped like a roster callsign ("Bravo 2", "ALPHA 1").
-var callsignLikeRe = regexp.MustCompile(`\b[A-Za-z]+ \d+\b`)
+// callsignLikeRe finds a "Capitalized-word digit" token shaped like a roster callsign ("Bravo 2",
+// "ALPHA 1") — the leading-capital requirement is deliberate: every real callsign in this product
+// is capitalized (testharness.Patrol: "ALPHA 1", "BRAVO 2"), and without it an ordinary lowercase
+// word immediately before a computed count ("corroborated by 2 video track(s)") false-positives
+// as an uncited "callsign" (measured directly: TestGateFUS3 failed on "by 2" before this fix).
+var callsignLikeRe = regexp.MustCompile(`\b[A-Z][A-Za-z]* \d+\b`)
 
 // checkNamedTokens is §4.3 point 3: every grid/count/callsign-shaped number or token the claim's
 // text states (outside the join clause, which point 4 governs separately) must appear verbatim,

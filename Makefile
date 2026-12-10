@@ -1,6 +1,6 @@
 GO ?= go
 
-.PHONY: build vet test gate-phase2 gate-phase3 gate-phase4 patrol voicegen videogen testbed-up testbed-down video-testbed-up video-testbed-down
+.PHONY: build vet test gate-phase2 gate-phase3 gate-phase4 gate-phase5 patrol voicegen videogen testbed-up testbed-down video-testbed-up video-testbed-down
 
 build:
 	$(GO) build ./...
@@ -80,6 +80,22 @@ gate-phase4: gate-phase3
 	./scripts/netaudit-scope.sh
 	./scripts/gate-video-live.sh
 	@echo "gate-phase4: ALL GREEN"
+
+# make gate-phase5: one command, hermetic by default — G-FUS-1/2/3/5 and G-EV-1/2
+# (internal/gate/gate_fuse_test.go) run internal/fuse's REAL code (FuseContacts, Rules,
+# EvidenceCheck) over a hand-built observation set in a real, temporary obs.Store, same split as
+# every earlier phase's doors-against-doubles gates. G-FUS-4 has a hermetic half (a hostile
+# transcript changes none of the deterministic fused/rule insights — they are computed BEFORE any
+# VLM call runs) and a live half against brain's own Ollama at 127.0.0.1:11435 with qwen2.5vl:7b —
+# an environment precondition exactly like gate-phase3/4's whisper-cli/RF-DETR model files; SKIPS
+# (not fails) if that Ollama is unreachable, logged plainly rather than silently passed.
+# netaudit-scope.sh runs again here (see gate-phase2's comment) so the whole-closure audit also
+# covers internal/fuse's new Ollama VLM client (loopback-only by construction, G-NET-1) on a bare
+# `make gate-phase5`, not only via the gate-phase4 dependency.
+gate-phase5: gate-phase4
+	$(GO) test ./internal/gate/... -run 'TestGateFUS' -v
+	./scripts/netaudit-scope.sh
+	@echo "gate-phase5: ALL GREEN"
 
 testbed-up:
 	./scripts/testbed-up.sh
