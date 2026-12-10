@@ -71,17 +71,17 @@ type Producer struct {
 // Observation is the §2 record as stored. Append-only: there is no update path anywhere in this
 // package (G-OBS-3) — a correction is a new row naming Supersedes.
 type Observation struct {
-	ObsID       string          `json:"obs_id"`
-	Lane        Lane            `json:"lane"`
-	Door        Door            `json:"door"`
-	Source      Source          `json:"source"`
-	TSource     *time.Time      `json:"t_source"` // nil when the source has none (§2) — never invented (G-OBS-4)
-	TReceipt    time.Time       `json:"t_receipt"`
-	Position    *Position       `json:"position,omitempty"`
-	Producer    Producer        `json:"producer"`
-	EvidenceID  string          `json:"evidence_id"`
-	Payload     json.RawMessage `json:"payload"`
-	Supersedes  string          `json:"supersedes,omitempty"`
+	ObsID      string          `json:"obs_id"`
+	Lane       Lane            `json:"lane"`
+	Door       Door            `json:"door"`
+	Source     Source          `json:"source"`
+	TSource    *time.Time      `json:"t_source"` // nil when the source has none (§2) — never invented (G-OBS-4)
+	TReceipt   time.Time       `json:"t_receipt"`
+	Position   *Position       `json:"position,omitempty"`
+	Producer   Producer        `json:"producer"`
+	EvidenceID string          `json:"evidence_id"`
+	Payload    json.RawMessage `json:"payload"`
+	Supersedes string          `json:"supersedes,omitempty"`
 }
 
 // CoTPayload is the §3 "cot" lane payload.

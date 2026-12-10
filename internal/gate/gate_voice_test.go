@@ -90,12 +90,12 @@ func requireWhisper(t *testing.T) (*voice.Model, *voice.Transcriber) {
 
 // netResult is one call's outcome, carried between the shared replay helper and each gate.
 type netResult struct {
-	call      voiceCall
-	segment   mumble.VoiceSegment
-	asr       *voice.Result
-	voiceObs  obs.Input
-	transObs  obs.Input
-	entities  []obs.Entity
+	call     voiceCall
+	segment  mumble.VoiceSegment
+	asr      *voice.Result
+	voiceObs obs.Input
+	transObs obs.Input
+	entities []obs.Entity
 }
 
 // replayNetThroughDoor drives the WHOLE scripted net through one hermetic MumbleServerDouble

@@ -137,11 +137,11 @@ type segmentAssembler struct {
 }
 
 type activeSegment struct {
-	decoder    opus.Decoder
-	userName   string
-	pcm        []int16
-	startWall  time.Time
-	lastSeq    uint64
+	decoder   opus.Decoder
+	userName  string
+	pcm       []int16
+	startWall time.Time
+	lastSeq   uint64
 }
 
 func newSegmentAssembler(net, channel string, out chan<- VoiceSegment) *segmentAssembler {

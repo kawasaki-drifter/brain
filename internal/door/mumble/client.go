@@ -39,8 +39,8 @@ type Client struct {
 
 	writeMu sync.Mutex
 
-	session uint32
-	synced  chan struct{}
+	session    uint32
+	synced     chan struct{}
 	syncedOnce sync.Once
 
 	channelsByName map[string]uint32
@@ -161,7 +161,7 @@ func (c *Client) sendAuthenticate() error {
 	var buf []byte
 	buf = appendStringField(buf, 1, c.cfg.Username)
 	buf = appendStringField(buf, 2, c.cfg.Password) // "" for the listener; brain-murmur has no server password
-	buf = appendBoolField(buf, 5, true) // opus=true; brain speaks only Opus (never sends it — §audio.go)
+	buf = appendBoolField(buf, 5, true)             // opus=true; brain speaks only Opus (never sends it — §audio.go)
 	return c.writeFrame(msgAuthenticate, buf)
 }
 
@@ -294,8 +294,8 @@ func (c *Client) JoinConfiguredChannel() error {
 	}
 	var buf []byte
 	buf = appendVarintField(buf, 1, uint64(c.session)) // session: self
-	buf = appendVarintField(buf, 5, uint64(id))         // channel_id
-	buf = appendBoolField(buf, 9, true)                 // self_mute: true — never transmits (belt-and-braces; code has no send-audio path at all)
+	buf = appendVarintField(buf, 5, uint64(id))        // channel_id
+	buf = appendBoolField(buf, 9, true)                // self_mute: true — never transmits (belt-and-braces; code has no send-audio path at all)
 	return c.writeFrame(msgUserState, buf)
 }
 

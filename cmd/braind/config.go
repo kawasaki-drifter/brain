@@ -11,8 +11,8 @@ import (
 // doors disabled.
 type Config struct {
 	MissionID      string `json:"mission_id"`
-	ListenAddr     string `json:"listen_addr"` // default 127.0.0.1:8765
-	StorePath      string `json:"store_path"`  // default ~/.brain/store/<mission_id>.sealed
+	ListenAddr     string `json:"listen_addr"`      // default 127.0.0.1:8765
+	StorePath      string `json:"store_path"`       // default ~/.brain/store/<mission_id>.sealed
 	DevSoftwareKey bool   `json:"dev_software_key"` // explicit opt-in only (internal/sealkey)
 
 	TAK struct {
@@ -30,6 +30,18 @@ type Config struct {
 		GroupID     string   `json:"group_id"`
 		StartOffset string   `json:"start_offset"`
 	} `json:"kafka"`
+
+	Mumble struct {
+		ServerAddr            string   `json:"server_addr"` // "" disables the voice door
+		InsecureSkipTLSVerify bool     `json:"insecure_skip_tls_verify"`
+		Username              string   `json:"username"`
+		Channels              []string `json:"channels"`
+		Net                   string   `json:"net"`
+		RosterPath            string   `json:"roster_path"`
+		ASRModelPath          string   `json:"asr_model_path"`
+		ASRModelSHA256        string   `json:"asr_model_sha256"`
+		MediaDir              string   `json:"media_dir"` // default <store dir>/voice-media
+	} `json:"mumble"`
 }
 
 func brainHome() string {
@@ -65,6 +77,17 @@ func LoadConfig() (Config, error) {
 	}
 	if cfg.StorePath == "" {
 		cfg.StorePath = filepath.Join(brainHome(), "store", cfg.MissionID+".sealed")
+	}
+	if cfg.Mumble.ServerAddr != "" {
+		if cfg.Mumble.Username == "" {
+			cfg.Mumble.Username = "brain-listener"
+		}
+		if cfg.Mumble.Net == "" {
+			cfg.Mumble.Net = cfg.MissionID
+		}
+		if cfg.Mumble.MediaDir == "" {
+			cfg.Mumble.MediaDir = filepath.Join(filepath.Dir(cfg.StorePath), "voice-media")
+		}
 	}
 	return cfg, nil
 }

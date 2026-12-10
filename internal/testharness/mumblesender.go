@@ -12,15 +12,18 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"time"
 )
 
 // MumbleSender is a minimal, SENDING-capable Mumble client. Test/demo only — never imported by
 // cmd/braind or any package under internal/door.
 type MumbleSender struct {
-	conn    net.Conn
-	session uint32
+	conn           net.Conn
+	session        uint32
 	channelsByName map[string]uint32
+	closed         chan struct{}
+	writeMu        sync.Mutex
 }
 
 // DialMumbleSender connects, authenticates, and waits for the server's initial sync.
@@ -29,7 +32,7 @@ func DialMumbleSender(addr string, insecureSkipTLSVerify bool, username, passwor
 	if err != nil {
 		return nil, fmt.Errorf("testharness: mumble sender dial: %w", err)
 	}
-	s := &MumbleSender{conn: conn, channelsByName: map[string]uint32{}}
+	s := &MumbleSender{conn: conn, channelsByName: map[string]uint32{}, closed: make(chan struct{})}
 
 	var buf []byte
 	// Protocol version 1.3.0, not 1.5.0: Mumble 1.5 servers relay audio in a newer, protobuf-
@@ -75,6 +78,7 @@ func DialMumbleSender(addr string, insecureSkipTLSVerify bool, username, passwor
 			session, _ := pbFieldVarint(fields, 1)
 			s.session = uint32(session)
 			conn.SetReadDeadline(time.Time{})
+			go s.pingLoop() // a sender that never pings gets disconnected by the server as idle
 			return s, nil
 		case 4: // Reject
 			return nil, fmt.Errorf("testharness: mumble sender: server rejected authentication")
@@ -125,9 +129,31 @@ func (s *MumbleSender) sendAudioFrame(seq uint64, opusPacket []byte, final bool)
 	return s.writeFrame(1, payload) // UDPTunnel
 }
 
-func (s *MumbleSender) Close() error { return s.conn.Close() }
+func (s *MumbleSender) pingLoop() {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.closed:
+			return
+		case now := <-t.C:
+			var buf []byte
+			buf = pbVarint(buf, 1, uint64(now.UnixMilli()))
+			if s.writeFrame(3, buf) != nil { // Ping
+				return
+			}
+		}
+	}
+}
+
+func (s *MumbleSender) Close() error {
+	close(s.closed)
+	return s.conn.Close()
+}
 
 func (s *MumbleSender) writeFrame(msgType int, payload []byte) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	frame := make([]byte, 6+len(payload))
 	binary.BigEndian.PutUint16(frame[0:2], uint16(msgType))
 	binary.BigEndian.PutUint32(frame[2:6], uint32(len(payload)))

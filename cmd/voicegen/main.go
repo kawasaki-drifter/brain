@@ -59,7 +59,9 @@ const (
 )
 
 func script(startTime time.Time) []Call {
-	t := func(offsetSec int) string { return startTime.Add(time.Duration(offsetSec) * time.Second).UTC().Format(time.RFC3339) }
+	t := func(offsetSec int) string {
+		return startTime.Add(time.Duration(offsetSec) * time.Second).UTC().Format(time.RFC3339)
+	}
 	return []Call{
 		{Index: 1, MumbleUser: control, Callsign: "CONTROL", Voice: voiceControl, NominalT: t(0),
 			Text: "Alpha 1, Alpha 1, this is Control, radio check, over."},
@@ -79,8 +81,8 @@ func script(startTime time.Time) []Call {
 			Counts:    []string{"two", "two"},
 			Equipment: []string{"vehicles", "pickups"}},
 		{Index: 8, MumbleUser: control, Callsign: "CONTROL", Voice: voiceControl, NominalT: t(180),
-			Text:   "Bravo 2, this is Control, roger, contact grid four two five zero one one, continue to observe, out.",
-			Grids:  []string{"425011"}},
+			Text:  "Bravo 2, this is Control, roger, contact grid four two five zero one one, continue to observe, out.",
+			Grids: []string{"425011"}},
 		{Index: 9, MumbleUser: bravo2, Callsign: "BRAVO 2", Voice: voiceBravo2, NominalT: t(210),
 			Text: "Control, this is Bravo 2, wilco, continuing to observe, out."},
 		{Index: 10, MumbleUser: alpha1, Callsign: "ALPHA 1", Voice: voiceAlpha1, NominalT: t(250),

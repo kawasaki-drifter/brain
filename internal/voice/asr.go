@@ -75,11 +75,11 @@ func NewTranscriber(model *Model, language string) (*Transcriber, error) {
 
 // Result is one segment's ASR output.
 type Result struct {
-	Text            string
-	Words           []obs.Word
-	Language        string
-	ElapsedSeconds  float64 // wall-clock time whisper-cli took
-	AudioSeconds    float64 // the input's own duration, for the caller's real-time-factor math
+	Text           string
+	Words          []obs.Word
+	Language       string
+	ElapsedSeconds float64 // wall-clock time whisper-cli took
+	AudioSeconds   float64 // the input's own duration, for the caller's real-time-factor math
 }
 
 // TranscribeWAV runs whisper-cli over a 16-bit PCM WAV file (any sample rate — whisper.cpp

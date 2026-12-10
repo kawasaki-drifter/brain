@@ -66,9 +66,9 @@ type Word struct {
 type EntityKind string
 
 const (
-	EntityGrid     EntityKind = "grid"
-	EntityCallsign EntityKind = "callsign"
-	EntityCount    EntityKind = "count"
+	EntityGrid      EntityKind = "grid"
+	EntityCallsign  EntityKind = "callsign"
+	EntityCount     EntityKind = "count"
 	EntityEquipment EntityKind = "equipment"
 )
 

@@ -12,11 +12,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"brain/internal/door/kafka"
+	"brain/internal/door/mumble"
 	"brain/internal/door/tak"
 	"brain/internal/obs"
 	"brain/internal/sealkey"
+	"brain/internal/voice"
 )
 
 func main() {
@@ -82,7 +85,44 @@ func main() {
 		go pumpKafka(ctx, kafkaDoor, store)
 	}
 
-	srv := newServer(store, takDoor, kafkaDoor)
+	var mumbleDoor *mumble.Door
+	var roster *voice.Roster
+	if cfg.Mumble.ServerAddr != "" && len(cfg.Mumble.Channels) > 0 {
+		var err error
+		roster, err = voice.LoadRoster(cfg.Mumble.RosterPath)
+		if err != nil {
+			log.Fatalf("braind: voice roster: %v", err)
+		}
+		for _, in := range roster.ToObservations(time.Now()) {
+			if _, err := store.Append(ctx, in); err != nil {
+				log.Printf("braind: voice: recording speaker binding: %v", err)
+			}
+		}
+
+		model, err := voice.LoadPinnedModel(cfg.Mumble.ASRModelPath, cfg.Mumble.ASRModelSHA256)
+		if err != nil {
+			log.Fatalf("braind: voice: ASR model: %v", err)
+		}
+		tr, err := voice.NewTranscriber(model, "en")
+		if err != nil {
+			log.Fatalf("braind: voice: %v", err)
+		}
+		if err := os.MkdirAll(cfg.Mumble.MediaDir, 0o700); err != nil {
+			log.Fatalf("braind: voice: media dir: %v", err)
+		}
+
+		mumbleDoor = mumble.New(mumble.Config{
+			ServerAddr:            cfg.Mumble.ServerAddr,
+			InsecureSkipTLSVerify: cfg.Mumble.InsecureSkipTLSVerify,
+			Username:              cfg.Mumble.Username,
+			Channels:              cfg.Mumble.Channels,
+			Net:                   cfg.Mumble.Net,
+		})
+		go mumbleDoor.Run(ctx)
+		go pumpMumble(ctx, mumbleDoor, store, tr, roster, cfg.Mumble.MediaDir)
+	}
+
+	srv := newServer(store, takDoor, kafkaDoor, mumbleDoor, roster)
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
 	go func() {
 		log.Printf("braind: listening on http://%s (loopback only)", cfg.ListenAddr)
@@ -120,6 +160,32 @@ func pumpTAK(ctx context.Context, d *tak.Door, store *obs.Store) {
 				d.Stats.Rejected.Add(1)
 				msg := err.Error()
 				d.Stats.LastRejection.Store(&msg)
+			}
+		}
+	}
+}
+
+// pumpMumble turns each completed voice segment into the voice and transcript observations
+// (internal/voice.ProcessSegment: writes the segment's media, runs ASR, extracts entities) and
+// appends both to the store — voice first, so the transcript's citation resolves the moment it
+// is appended next (mirroring pumpTAK/pumpKafka's shape).
+func pumpMumble(ctx context.Context, d *mumble.Door, store *obs.Store, tr *voice.Transcriber, roster *voice.Roster, mediaDir string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case seg := <-d.Segments:
+			voiceObs, transcriptObs, _, err := voice.ProcessSegment(seg, mediaDir, tr, roster.Callsigns(), nil)
+			if err != nil {
+				log.Printf("braind: voice: processing segment from %s: %v", seg.MumbleUser, err)
+				continue
+			}
+			if _, err := store.Append(ctx, voiceObs); err != nil {
+				log.Printf("braind: voice: append voice obs: %v", err)
+				continue
+			}
+			if _, err := store.Append(ctx, transcriptObs); err != nil {
+				log.Printf("braind: voice: append transcript obs: %v", err)
 			}
 		}
 	}
