@@ -326,7 +326,7 @@ func buildClip(window []auairAnn, imagesDir, outPath string) error {
 
 	cmd := exec.Command("ffmpeg", "-y", "-nostdin", "-loglevel", "warning",
 		"-f", "concat", "-safe", "0", "-i", listPath,
-		"-vsync", "vfr", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "mpegts", outPath)
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "mpegts", outPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ffmpeg: %w: %s", err, out)
