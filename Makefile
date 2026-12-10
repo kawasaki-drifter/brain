@@ -1,6 +1,6 @@
 GO ?= go
 
-.PHONY: build vet test gate-phase2 gate-phase3 patrol voicegen testbed-up testbed-down
+.PHONY: build vet test gate-phase2 gate-phase3 gate-phase4 patrol voicegen videogen testbed-up testbed-down video-testbed-up video-testbed-down
 
 build:
 	$(GO) build ./...
@@ -41,8 +41,34 @@ gate-phase3: gate-phase2
 	./scripts/gate-prd2.sh
 	@echo "gate-phase3: ALL GREEN"
 
+videogen:
+	$(GO) run ./cmd/videogen
+
+# make gate-phase4: one command, hermetic — G-VID-1/2/4/5/7 (internal/gate/gate_video_test.go) run
+# internal/door/video's REAL code (Door.ProcessFrame/RecordKLV, the real Tracker, the real
+# Geocoded, the real KLV codec) against internal/testharness.GenerateVideoScenario and
+# testharness.DetectorDouble — no live container, same split gate-phase2/3's own doubles draw
+# (ops/phase-4/BUILD-REPORT.md "gate scope"). G-VID-3's static half is scripts/gate-prd3.sh; its
+# dynamic half (does a real ffmpeg RTSP session ever send ANNOUNCE/RECORD against a live
+# brain-mediamtx container) and G-VID-6 (real RF-DETR fps) are non-hermetic measurements made by
+# hand with `make video-testbed-up` + cmd/videobench, recorded in ops/phase-4/BUILD-REPORT.md —
+# not required by this target. It needs the ONNX Runtime library and the pinned RF-DETR model
+# fetched to ~/.brain/models — an environment precondition, the same way gate-phase3 needs
+# whisper-cli and its own pinned model.
+gate-phase4: gate-phase3
+	@test -f testdata/video/clip.ts || (echo "testdata/video/clip.ts missing — run 'make videogen' (needs ffmpeg) or restore the committed fixture" >&2; exit 1)
+	$(GO) test ./internal/gate/... -run 'TestGateVID' -v
+	./scripts/gate-prd3.sh
+	@echo "gate-phase4: ALL GREEN"
+
 testbed-up:
 	./scripts/testbed-up.sh
 
 testbed-down:
 	./scripts/testbed-down.sh
+
+video-testbed-up:
+	./scripts/video-testbed-up.sh
+
+video-testbed-down:
+	./scripts/video-testbed-down.sh
