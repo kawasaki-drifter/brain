@@ -159,7 +159,7 @@ type BlobStore interface {
 // function — no process execution — specifically so a unit test can assert, without running
 // ffmpeg at all, that no output URL, ANNOUNCE, RECORD or "-listen 1" flag is ever constructed
 // (gate-prd3.sh's dynamic companion; TestBuildFFmpegArgs_NeverPublishes in door_test.go).
-func buildFFmpegArgs(rtspURL string, w, h int, fps float64) []string {
+func BuildFFmpegArgs(rtspURL string, w, h int, fps float64) []string {
 	return []string{
 		"-nostdin", "-loglevel", "warning",
 		"-rtsp_transport", "tcp",
@@ -172,7 +172,7 @@ func buildFFmpegArgs(rtspURL string, w, h int, fps float64) []string {
 }
 
 func (d *Door) runFFmpeg(ctx context.Context, store BlobStore) {
-	cmd := exec.CommandContext(ctx, "ffmpeg", buildFFmpegArgs(d.cfg.RTSPURL, d.cfg.Width, d.cfg.Height, d.cfg.FPS)...)
+	cmd := exec.CommandContext(ctx, "ffmpeg", BuildFFmpegArgs(d.cfg.RTSPURL, d.cfg.Width, d.cfg.Height, d.cfg.FPS)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		log.Printf("video: %s: ffmpeg stdout pipe: %v", d.cfg.StreamID, err)
@@ -214,11 +214,16 @@ func (d *Door) runFFmpeg(ctx context.Context, store BlobStore) {
 			continue
 		}
 		d.Stats.FramesDetected.Add(1)
-		d.processFrame(ctx, store, frame, buf)
+		d.ProcessFrame(ctx, store, frame, buf)
 	}
 }
 
-func (d *Door) processFrame(ctx context.Context, store BlobStore, frame int, rgb []byte) {
+// ProcessFrame runs one already-decoded frame through detection, tracking and geo-registration,
+// emitting any resulting "detection" observations on Items. runFFmpeg calls this for every frame
+// it decodes; it is exported so a caller with frames from elsewhere (a committed clip file, or a
+// gate test replaying internal/testharness.GenerateVideoScenario without spawning ffmpeg at all)
+// drives the exact same code, not a parallel copy of it.
+func (d *Door) ProcessFrame(ctx context.Context, store BlobStore, frame int, rgb []byte) {
 	dets, err := d.cfg.Detector.Detect(ctx, frame, d.cfg.Width, d.cfg.Height, rgb)
 	if err != nil {
 		log.Printf("video: %s: detect frame %d: %v", d.cfg.StreamID, frame, err)
@@ -321,13 +326,30 @@ func (d *Door) nearestKLV(ptsMs int64) *obs.KLVPayload {
 	return best
 }
 
-// recordKLV appends payload to klvHistory, trimming to klvHistoryMax.
-func (d *Door) recordKLV(payload obs.KLVPayload) {
+// RecordKLV appends payload to klvHistory (trimmed to klvHistoryMax, so a later ProcessFrame can
+// find it via nearestKLV) and emits the "klv" observation on Items. runKLVListener calls this
+// after every successful decode; exported for the same reason ProcessFrame is — a caller with
+// KLV from elsewhere (a committed clip's sidecar file, or a gate test replaying the synthetic
+// scenario without a live socket) drives the exact same code, not a parallel copy of it.
+func (d *Door) RecordKLV(payload obs.KLVPayload) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.klvHistory = append(d.klvHistory, payload)
 	if len(d.klvHistory) > klvHistoryMax {
 		d.klvHistory = d.klvHistory[len(d.klvHistory)-klvHistoryMax:]
+	}
+	d.mu.Unlock()
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	frame := frameForPTS(payload.PTS, d.cfg.FPS)
+	d.Items <- obs.Input{
+		Lane:       obs.LaneKLV,
+		Door:       obs.DoorVideo,
+		EvidenceID: obs.EvidenceIDForFrames(d.cfg.StreamID, frame, frame),
+		Payload:    raw,
+		Producer:   obs.Producer{Kind: "wire"},
 	}
 }
 
@@ -402,19 +424,7 @@ func (d *Door) runKLVListener(ctx context.Context) {
 		}
 		d.Stats.KLVOk.Add(1)
 		payload.StreamID = d.cfg.StreamID
-		d.recordKLV(payload)
-
-		pldRaw, err := json.Marshal(payload)
-		if err != nil {
-			continue
-		}
-		d.Items <- obs.Input{
-			Lane:       obs.LaneKLV,
-			Door:       obs.DoorVideo,
-			EvidenceID: obs.EvidenceIDForFrames(d.cfg.StreamID, frameForPTS(payload.PTS, d.cfg.FPS), frameForPTS(payload.PTS, d.cfg.FPS)),
-			Payload:    pldRaw,
-			Producer:   obs.Producer{Kind: "wire"},
-		}
+		d.RecordKLV(payload)
 	}
 }
 
