@@ -67,6 +67,14 @@ type Loadout struct {
 	// Docling split was retired because the same document extracted two ways yields two different chunk
 	// shapes, a correctness surface rather than a performance option).
 	PDFExtraction *PDFExtraction `json:"pdf_extraction,omitempty"`
+	// ASR pins the voice lane's whisper.cpp model file (phase-3 brief item 4: "pin it through the
+	// inherited loadout / magazine path so a mismatched file fails closed") — a single PinnedArtifact,
+	// unlike EntailArtifacts/RerankArtifacts' four, because whisper.cpp needs exactly one weights file
+	// (ggml-large-v3-turbo.bin), run as a subprocess rather than loaded through the purego/onnxruntime
+	// path those two specialists share. Optional: a loadout without it means the voice lane does not
+	// start (internal/door/mumble.Door is simply never configured) — an honest absence, not a silent
+	// degrade, the same posture every other optional block here takes.
+	ASR *ASRArtifact `json:"asr,omitempty"`
 	// LineagePolicy governs how the policy-aware census (scripts/lineage.sh, docs/design/magazine.md §3)
 	// judges a SELECTED entry's declared lineage: "allied-only" (default, absent = this — the
 	// 2026-09-19 full-lineage rule, docs/00 §3, unchanged) or "operator-chosen", which lets a grade-C
@@ -150,6 +158,35 @@ func LoadRerankArtifacts(path string) (*RerankArtifacts, error) {
 		}
 	}
 	return lo.Rerank, nil
+}
+
+// ASRArtifact pins the voice lane's single whisper.cpp model file.
+type ASRArtifact struct {
+	Model PinnedArtifact `json:"model"`
+}
+
+// LoadASRArtifact mirrors LoadEntailArtifacts exactly (absence is a provisioning choice, a
+// present block must be complete) for the single-file ASR case.
+func LoadASRArtifact(path string) (*ASRArtifact, error) {
+	raw, err := artefact.ReadWhole(path, artefact.ControlFileMax)
+	if err != nil {
+		return nil, fmt.Errorf("inference: reading loadout %q: %w", path, err)
+	}
+	var lo Loadout
+	if err := json.Unmarshal(raw, &lo); err != nil {
+		return nil, fmt.Errorf("inference: loadout %q is not JSON: %w", path, err)
+	}
+	if lo.ASR == nil {
+		return nil, nil
+	}
+	if lo.ASR.Model.Path == "" {
+		return nil, fmt.Errorf("inference: loadout %q asr.model has no path", path)
+	}
+	if lo.ASR.Model.SHA256 == "" {
+		return nil, fmt.Errorf("inference: loadout %q asr.model has no sha256 — a pin with no digest "+
+			"attests nothing (docs/04 #6: verifying nothing is not verification)", path)
+	}
+	return lo.ASR, nil
 }
 
 // LoadEntailArtifacts reads the loadout at path and returns its entail block, or (nil, nil) when the

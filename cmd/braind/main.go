@@ -20,6 +20,7 @@ import (
 	"brain/internal/obs"
 	"brain/internal/sealkey"
 	"brain/internal/voice"
+	"brain/services/inference"
 )
 
 func main() {
@@ -99,7 +100,16 @@ func main() {
 			}
 		}
 
-		model, err := voice.LoadPinnedModel(cfg.Mumble.ASRModelPath, cfg.Mumble.ASRModelSHA256)
+		asrModelPath, asrModelSHA256 := cfg.Mumble.ASRModelPath, cfg.Mumble.ASRModelSHA256
+		if loadoutPath := inference.ResolveLoadoutPath(); loadoutPath != "" {
+			if a, err := inference.LoadASRArtifact(loadoutPath); err != nil {
+				log.Fatalf("braind: voice: loadout %q: %v", loadoutPath, err)
+			} else if a != nil {
+				asrModelPath, asrModelSHA256 = a.Model.Path, a.Model.SHA256
+				log.Printf("braind: voice: ASR model pinned via loadout %q", loadoutPath)
+			}
+		}
+		model, err := voice.LoadPinnedModel(asrModelPath, asrModelSHA256)
 		if err != nil {
 			log.Fatalf("braind: voice: ASR model: %v", err)
 		}
