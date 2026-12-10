@@ -1,3 +1,227 @@
+VERDICT: PASS
+
+# Phase 4 review — round 3
+
+*Fresh reviewer, no memory of any prior round. Reviewed at `phase-4` HEAD `85b7602`. Round 1 and
+round 2's reviews are kept verbatim as an appendix at the bottom of this file. Everything below
+was run, not assumed.*
+
+## 1. Repo state
+
+`git status` on `phase-4`: clean. No uncommitted product, test, or report work (`ops/phase-4/STATUS`
+is the harness's own auto-updated log, untouched by this review until the final commit).
+
+## 2. Build / vet / gate chain (clean worktree at HEAD, `brain-mediamtx` testbed up)
+
+| Check | Result |
+|---|---|
+| `GOFLAGS=-mod=vendor GOPROXY=off go build ./...` | clean |
+| `GOFLAGS=-mod=vendor GOPROXY=off go vet ./...` | clean |
+| `gofmt -l` on every `.go` file this round touched | clean |
+| `make gate-phase4` (chains `gate-phase2`, `gate-phase3`; brings up and tears down its own `brain-mediamtx` container via `scripts/gate-video-live.sh`) | **ALL GREEN** — `gate-phase2: ALL GREEN`, `gate-phase3: ALL GREEN`, `gate-phase4: ALL GREEN`, including `TestLiveVID3_RealFFmpegNeverSendsPublishMethods` against the real container and `scripts/netaudit-scope.sh` reporting `netaudit: PASS` in all three targets |
+| Container teardown after the run | clean — `colima nerdctl -- ps -a` shows no `brain-mediamtx` left over |
+
+Round 2's own two live containers (`brain-murmur`, `brain-fts`, pre-existing from earlier phases)
+were left untouched throughout; only `brain-mediamtx` is this phase's concern and it came up and
+down clean.
+
+## 3. Mutant table — round 2's full set, rerun against this round's HEAD
+
+All run in a throwaway detached `git worktree` off HEAD (`/tmp/brain-review-r3`, removed after),
+each mutant applied, checked, then `git checkout --` reverted before the next. None left behind.
+
+| Mutant | Change | Check | Result |
+|---|---|---|---|
+| D1 | `BuildFFmpegArgs` appends a second (output-shaped) URL | `TestGateVID3_FFmpegArgsNeverPublish` | **RED** ("argv has 2 URLs, want exactly 1") |
+| D2 | `Geocoded`'s `absAzimuth` drops `k.PlatformHeading` | `TestGateVID1_GeoRegistrationWithinTolerance` | **RED** (mean error 615m, max 908m vs. 15m bound) |
+| D3 | `Tracker.Update`'s survival check hard-capped at 4 missed frames instead of `t.MaxAge` | `TestGateVID2_TrackPersistsThroughOcclusion` | **RED** (one ground-truth vehicle split into 2 track IDs) |
+| D4 | checksum comparison short-circuited to always pass | `TestGateVID4_KLVChecksum` | **RED** ("a bad-checksum packet was not rejected") |
+| D5 | `Client.spawnLocked`'s digest-verification loop range emptied | `TestGateVID5_WrongDigestRefused` | **RED** ("expected a digest-mismatch error, got nil") |
+| D6 | `keyframeEvIDFor` cites `td.FirstFrame+9999` (never stored) | `TestGateVID7_EvidenceCitationResolves` | **RED** (re-derivation mismatch, "has no stored keyframe") |
+| D7 | `runFFmpeg` spawns a goroutine `net.Dial`ing the RTSP host and `.Write()`s a byte-assembled ANNOUNCE-shaped request — no literal token, no `exec.Command` | `go build`, `gate-prd3.sh`, round-2-scoped `netaudit ./internal/door/video/...`, **this round's `netaudit-scope.sh`** | Static grep and argv test still sail through clean, as both prior rounds found. **`netaudit-scope.sh` correctly goes RED** ("net.Dial — opens an outbound network connection", the `.Write` too) |
+| D8 | `keyframeEvIDFor` reverted to `EvidenceIDForFrames(stream, firstFrame, firstFrame)`, no trackID | `TestGateVID7_EvidenceCitationResolves` | **RED** (re-derivation mismatch for every detection, plus the explicit "shared by 2 DISTINCT tracks" collision check) |
+| D9 | a detection's cited ID uses `FirstFrame+50` for frames after the track's first | `TestGateVID7_EvidenceCitationResolves` | **RED** (re-derivation mismatch + "has no stored keyframe") |
+| D10 | `PutBlob` accepts a second write with different content under an existing ID (patched to unconditional `UPDATE`) | `TestGateOBS6_BlobConflictNeverOverwrites` | **RED** ("PutBlob (conflicting write) = \<nil\>, want ErrBlobConflict") |
+| D11 | `runFFmpeg` goroutine does `http.Post(...)` to the RTSP host instead of `net.Dial` | `netaudit-scope.sh` | **RED** ("net/http.Post — makes an outbound HTTP request") |
+| Live ANNOUNCE mutant | `BuildFFmpegArgs` rewritten to `-c copy -f rtsp <url>` — ffmpeg genuinely tries to re-publish the pulled stream | `scripts/gate-video-live.sh` / `TestLiveVID3_RealFFmpegNeverSendsPublishMethods` | **RED** — real captured methods: `[OPTIONS DESCRIBE SETUP PLAY OPTIONS ANNOUNCE SETUP RECORD TEARDOWN]`, fails on both ANNOUNCE and RECORD. Container brought up and torn down cleanly regardless |
+| Round-2 reviewer's variant | bare, goroutine-wrapped `net.Dial("tcp", "127.0.0.1:8554")` inside `services/detect.Client.spawnLocked`, no literal token | `go build` (clean), `gate-prd3.sh` (PASS, misses it — unchanged from round 2), round-2-scoped `netaudit` (would still miss it if invoked that way), **this round's `netaudit-scope.sh`** | **FAIL — RED**: `services/detect/client.go:60:16: net.Dial — opens an outbound network connection`. This is the exact gap round 2's review found; it is now closed |
+| Round-3 brief's named example | `net.Dial("tcp", "127.0.0.1:9")` inside `internal/obs.(*Store).Close`, reached from `cmd/braind` only transitively via `internal/door/video` | `netaudit-scope.sh` | **RED** (`internal/obs/store.go:378:16: net.Dial`) |
+
+Every mutant behaves exactly as intended, in both directions: the ones round 2's fixes already
+closed stay closed, and the one round 2's review found open (the `services/detect` dial) is now
+closed too.
+
+## 4. Attacking the new scope — three fresh placements, per the brief
+
+The brief asks for at least three placements a scope rule could miss, distinct from the two
+mutants above (which repeat round 2's own reviewer probe and round 3's own named example). All
+three applied and reverted in the same throwaway worktree; all three go RED.
+
+1. **A transitively imported brain package, several hops deep and unrelated to any door
+   directly.** `core/wallablate` is imported by neither `internal/door/video` nor
+   `services/detect` — it's reached only via `services/inference` → `cmd/braind` (and separately
+   via `api/grounding`), both multiple import hops from any door. Added a goroutine-wrapped
+   `net.Dial("tcp", "127.0.0.1:7")` to `wallablate.Reset()`:
+   ```
+   netaudit: FAIL — outbound-network-capable call(s) with no allow-list marker:
+     core/wallablate/wallablate.go:73:16: net.Dial — opens an outbound network connection
+   ```
+   **RED.** Confirms the audit genuinely walks the whole transitive closure, not just the doors'
+   direct imports.
+
+2. **A package reached only via an interface set in `cmd/braind`.** `video.Detector`
+   (`internal/door/video/door.go:44`) is the only interface-injection point that exists anywhere
+   in this product (checked: no other `interface {}` declaration in `internal/door/*`,
+   `services/*`, or `core/*` is wired into `cmd/braind/main.go` the way `Detector` is — `grep -n
+   "interface {"` across those trees turns up `agent.Model`/`agent.ModelProvider`,
+   `guard.GuardModel`, `knowledge.Reranker`, `sandbox.Runner`, none of which `cmd/braind/main.go`
+   constructs or wires). Reproducing the round-2 reviewer's own mutant here is therefore not
+   redundant — it is the only real instance of this placement in the codebase, and re-running it
+   against the current scope is the correct test, not a repeat for its own sake. See the mutant
+   table above: **RED**, `services/detect/client.go:60:16`.
+
+3. **A new brain package added under a path the exclusion list might match by prefix.** Created
+   `internal/testharness/live` (import path `brain/internal/testharness/live`) — nested *under*
+   the excluded `brain/internal/testharness`, so a prefix-matching exclusion (had one existed)
+   would wrongly treat it as harness code. Wired a call to it (`live.Ping()`, a bare
+   `net.Dial("tcp", "127.0.0.1:6")`) into `cmd/braind/main.go`'s `main()`, making it genuine,
+   reachable product code under a harness-colliding name.
+   ```
+   netaudit: FAIL — outbound-network-capable call(s) with no allow-list marker:
+     internal/testharness/live/live.go:10:15: net.Dial — opens an outbound network connection
+   ```
+   **RED.** Inspecting *why* it's caught matters here: `scripts/netaudit-scope.sh`'s `HARNESS`
+   check (`grep -qx`) is an exact-line-match assertion, not a prefix filter, so
+   `brain/internal/testharness/live` correctly fails to match `brain/internal/testharness` and
+   the assertion stays silent (as it should — this package is not one of the seven named
+   harnesses). More importantly, the script never actually *subtracts* anything from the audited
+   set based on the `HARNESS` names — `PKGS` is always the full `go list -deps` output (plus
+   `cmd/rfdetr`), and the `HARNESS` list is purely a loud trip-wire assertion for the seven named
+   exclusions, not a scope-narrowing filter. So there is no path by which a real product package,
+   however named, escapes the audit once it's actually import-reachable from `cmd/braind` — the
+   only way to escape audit is to not be reachable by Go import at all (which is exactly why
+   `cmd/rfdetr`, reached only via `exec.Command`, needed its explicit `union`).
+
+All three go RED, and for a reason that holds up under inspection, not by luck.
+
+## 5. Allow-list audit — every entry checked against real source, not the report's prose
+
+Delegated to an independent read-only check of every allow-list entry in
+`ops/phase-4/BUILD-REPORT.md`'s round-3 table against current source (not trusting the report's
+claims at face value). All confirmed:
+
+- **TAK door** (`internal/door/tak/door.go:134`, `net.DialTimeout`): feeds a `countingConn`
+  wrapping `tls.Client`; `runStream` only reads (`bufio.Scanner`). The only `.Write(` sites in the
+  package are the already-`gate-prd1-allow`-marked counting wrappers, and the multicast
+  listener's write methods are present but never called by `runMulticast` (which only
+  `ReadFromUDP`s).
+- **Mumble door** (`internal/door/mumble/client.go:70`, `net.DialTimeout`): the only two
+  `.Write(` sites are the control-channel protocol handshake (`writeFrame`, Version/Authenticate/
+  Ping/JoinChannel, `self_mute: true`, no audio-send) and the counting wrapper — both already
+  `gate-prd1-allow` marked. No `UDPTunnel` audio-send path exists.
+- **Video door's `exec.CommandContext("ffmpeg", ...)`**: argv built only by `BuildFFmpegArgs`,
+  whose only URL argument is `-i rtspURL` (input). No output URL is ever constructed.
+- **`internal/voice/asr.go`'s `exec.Command`**: argv is local paths and flags only, no
+  network-shaped argument.
+- **`services/detect/client.go`'s `exec.Command`**: the digest-verification loop
+  (`spawnLocked` lines 58–66) runs and can early-return *before* the `exec.Command` call on line
+  67 — verification genuinely precedes spawn, not just textually above it.
+- **The seven `services/inference` Ollama `.Do` call sites**: `cmd/braind/main.go` calls only
+  `ResolveLoadoutPath`/`LoadASRArtifact`/`LoadDetectArtifacts` from `services/inference` — grepped
+  for zero other call sites. The constructors that would ever stand up an `ollamaProvider`
+  (`NewOllamaProvider`/`NewOllamaCodeProvider`/`NewOllamaSummariseProvider`/`NewOllamaEmbedder`)
+  are never called anywhere in `services/agent`, `api/grounding`, `api/prompts`, `api/envelope`,
+  `core/*`, or `services/router` — the packages that *are* in braind's closure. `main.go` never
+  calls `router.NewVerifying`/`router.Serve` either. These seven calls are genuinely dead code from
+  `cmd/braind`'s perspective at this commit, exactly as claimed — allow-listing rather than
+  excluding the package is the right call, since a newly-added live call site in
+  `services/inference` would still be caught.
+- **Kafka door** (`internal/door/kafka`): only `Consume*`/`PollFetches`/`EachRecord` appear; no
+  `Produce` call or `kgo.Record{}` construction anywhere in the package — needs no marker because
+  it genuinely never produces, and the one network call (`kgo.NewClient`) is third-party library
+  code `netaudit` doesn't visit (not a `brain/*` package).
+- **`cmd/braind`'s loopback HTTP server** (`server.go:420`, `w.Write(data)`): `w` is
+  `http.ResponseWriter`, whose method set (`Header`/`Write`/`WriteHeader`) does not implement
+  `net.Conn` (no `Read`/`Close`/`LocalAddr`/`RemoteAddr`/`SetDeadline`) — correctly never flagged,
+  not because anything is hidden.
+
+No discrepancy found between the report's allow-list claims and the actual source at this HEAD.
+
+## 6. Audited package set, re-derived independently
+
+`go list -deps ./cmd/braind/...` filtered to `brain/*`, re-run directly (not copied from the
+report):
+
+```
+brain/api/envelope brain/api/grounding brain/api/prompts brain/cmd/braind brain/core/artefact
+brain/core/opaque brain/core/wallablate brain/internal/door/kafka brain/internal/door/mumble
+brain/internal/door/tak brain/internal/door/video brain/internal/obs brain/internal/sealkey
+brain/internal/voice brain/services/agent brain/services/detect brain/services/inference
+brain/services/router brain/services/seal
+```
+
+— 18 packages, exactly matching `BUILD-REPORT.md`'s "Round 3" claim (the first 19 it lists include
+`cmd/braind` itself; the 19th-named-explicitly `cmd/rfdetr` is the deliberate `exec.Command`-reached
+union, confirmed above it has no `net`/`http`/`tls` surface of its own in round 2's own check and
+was not re-disputed here). All seven named harness packages
+(`internal/testharness`, `cmd/replay`, `cmd/videogen`, `cmd/patrolgen`, `cmd/voicegen`,
+`cmd/videopub`, `cmd/videobench`) independently confirmed genuinely absent from this list — not
+just asserted by the script, checked by hand against the same `go list -deps` output.
+
+## 7. Nothing else found
+
+- `scripts/netaudit`'s own robustness change (no longer `os.Exit(1)` when package `net` isn't
+  loaded) was checked against its stated motivation: `cmd/rfdetr` alone has no `net` import, and
+  `implementsEither`'s existing nil-interface skip already handles a nil `netConn`/`netPacketConn`
+  correctly — read, matches the claim, no regression for the normal (video-door-containing)
+  invocations above, which all still correctly flag real dials.
+- `Makefile` changes: `gate-phase2`, `gate-phase3`, and `gate-phase4` all now call
+  `scripts/netaudit-scope.sh` directly — confirmed by the full `make gate-phase4` run above, which
+  shows `netaudit: PASS` three times (once per chained target), not once.
+- No product code changes beyond the single fix the round-3 brief scoped (`Makefile`,
+  `scripts/netaudit-scope.sh` new, `scripts/netaudit/main.go`'s one robustness line, and a
+  `netaudit-allow:`/`gate-prd1-allow:` marker comment added to each of the newly-in-scope call
+  sites in `tak/door.go`, `mumble/client.go`, `voice/asr.go`, `services/detect/client.go`, and the
+  seven `services/inference` files) — `git show --stat HEAD` matches this exactly, nothing
+  unrelated touched.
+
+## 8. Could not confirm
+
+- Did not independently re-verify the pre-existing, unrelated `go test ./...` failures
+  (`services/knowledge`, `api/grounding`) again this round — round 2's review already confirmed
+  them present on an unmodified checkout via `git stash`, and nothing in this round's diff touches
+  either package.
+- Did not re-run a headless-browser session against the map UI — no map-facing code changed this
+  round (`git show --stat HEAD` confirms `cmd/braind/webmap` untouched).
+
+## 9. Why PASS
+
+Round 2 left exactly one gap: `scripts/netaudit`'s scope excluded `services/detect`, the real,
+already-wired-in `Detector` backend, so a dial hidden one import hop outside the audited set
+sailed through the entire `make gate-phase4` chain. Round 3's fix replaces the door-scoped
+invocation with `scripts/netaudit-scope.sh`, which audits brain's whole product closure
+(`go list -deps ./cmd/braind/...`, every door and everything any of them import, however many
+hops away, union `cmd/rfdetr`) and asserts — rather than merely trusts — that the seven named
+test/publisher-harness packages stay outside that closure.
+
+Every check this review ran confirms the fix holds, and holds for the reason the brief asked
+for (the whole closure, not a bigger hardcoded list): the round-2 reviewer's own mutant now goes
+RED; the round-3 brief's own named transitive example goes RED; every mutant from round 2's table
+still behaves exactly as before; and three fresh placements probing the specific shapes a scope
+rule could miss — a deep transitive import, the one real interface-injection point in the
+product, and a new package deliberately named to collide by prefix with an excluded path — all go
+RED, the last one for a structurally sound reason (the exclusion list is an assertion, not a
+filter, so nothing it names can ever be used to smuggle a package out of the audit). The
+allow-list, independently re-checked entry by entry against current source rather than the
+report's prose, holds up with no discrepancy. `make gate-phase2`, `gate-phase3`, and `gate-phase4`
+are all green with the new audit wired into all three, not only the top one. No new gap was found
+in the scope mechanism itself, and the one round 2 found is genuinely closed.
+
+---
+
+# Appendix: Round 2 review (commit `b66b150`, VERDICT: FAIL) and Round 1 review (commit `062e9aa`,
+VERDICT: FAIL), kept verbatim
+
 VERDICT: FAIL
 
 # Phase 4 review — round 2
