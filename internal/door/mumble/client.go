@@ -115,9 +115,13 @@ func Dial(cfg connConfig, timeout time.Duration, stats *Stats) (*Client, error) 
 }
 
 // writeFrame writes one complete Mumble control-channel frame (6-byte header + payload) as a
-// SINGLE Write call, so countingConn.account (conn.go) always sees a whole frame's type byte at
-// once. This is the only function in this package — in product code; the harness sender in
-// internal/testharness is a different package and a different concern — that calls c.raw.Write.
+// SINGLE Write call. It is the only function in this package — in product code; the harness
+// sender in internal/testharness is a different package and a different concern — that calls
+// c.raw.Write, and the one place msgType is classified into Stats.ProtocolBytes vs
+// Stats.AudioBytesSent: this is the earliest point the PLAINTEXT message type exists at all
+// (conn.go's countingConn sits below TLS and only ever sees ciphertext post-handshake, so it
+// counts totals, not content — see Stats's doc comment for why that split is deliberate, found
+// while verifying this package's own mutants).
 func (c *Client) writeFrame(msgType int, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -125,7 +129,12 @@ func (c *Client) writeFrame(msgType int, payload []byte) error {
 	binary.BigEndian.PutUint16(frame[0:2], uint16(msgType))
 	binary.BigEndian.PutUint32(frame[2:6], uint32(len(payload)))
 	copy(frame[6:], payload)
-	_, err := c.raw.Write(frame) // gate-prd1-allow: the one write path, classified by countingConn.account on content
+	if msgType == msgUDPTunnel {
+		c.Stats.AudioBytesSent.Add(int64(len(frame)))
+	} else {
+		c.Stats.ProtocolBytes.Add(int64(len(frame)))
+	}
+	_, err := c.raw.Write(frame) // gate-prd1-allow: the one write path on this connection
 	return err
 }
 

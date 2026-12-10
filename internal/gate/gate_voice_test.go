@@ -248,7 +248,18 @@ func TestGateVOX3_ZeroAudioBytesSent(t *testing.T) {
 	if doubleAudioBytes != 0 {
 		t.Errorf("double-side measured audio bytes = %d, want 0", doubleAudioBytes)
 	}
-	t.Logf("protocol bytes sent (handshake=%d, protocol=%d) — reported, not gated", stats.HandshakeBytes.Load(), stats.ProtocolBytes.Load())
+	// NOTE: PostHandshakeBytesTotal (countingConn, below TLS, content-blind) is always somewhat
+	// larger than ProtocolBytes+AudioBytesSent (writeFrame, above TLS, content-aware) — TLS
+	// record framing and AEAD overhead inflate ciphertext relative to plaintext, so the two are
+	// not expected to be equal (tried and reverted during this phase's own mutant
+	// verification: ops/phase-3/BUILD-REPORT.md). A write that bypassed writeFrame's
+	// classification is instead caught statically (scripts/gate-prd1.sh's existing write-family
+	// scan already covers internal/door/mumble: every .Write call outside the one
+	// gate-prd1-allow-marked line in writeFrame fails it) and dynamically from the OTHER side —
+	// the double's independent, TLS-terminated count below, which is content-aware because it
+	// decrypts within its own TLS session rather than guessing at ciphertext.
+	t.Logf("protocol bytes sent (handshake=%d, protocol=%d, post-handshake total=%d) — reported, not gated",
+		stats.HandshakeBytes.Load(), stats.ProtocolBytes.Load(), stats.PostHandshakeBytesTotal.Load())
 }
 
 // G-VOX-4: every transcript observation cites an existing voice observation, and every span
