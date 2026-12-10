@@ -81,6 +81,18 @@ type Box struct {
 	H  float64 `json:"h"`
 }
 
+// Detection is one detector hit on one frame, before tracking has assigned it an identity. It is
+// the shared return shape for every detector backend — services/detect.Client (the real RF-DETR
+// subprocess) and internal/testharness.DetectorDouble (the ground-truth stand-in) both return
+// []Detection, and internal/door/video's tracker consumes it — kept here, in the one package both
+// sides already depend on, specifically so neither backend has to import the other's package (or
+// internal/door/video) just to describe its own output.
+type Detection struct {
+	Label      string  `json:"label"`
+	Confidence float64 `json:"confidence"`
+	Box        Box     `json:"box"`
+}
+
 // DetectionPayload is the §3 "detection" lane payload: one detector hit on one decoded frame,
 // after tracking has assigned it a TrackID.
 type DetectionPayload struct {

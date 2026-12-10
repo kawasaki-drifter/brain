@@ -6,14 +6,6 @@ import (
 	"brain/internal/obs"
 )
 
-// Detection is one detector hit on one frame, before tracking has assigned it an identity —
-// shared by the real detector client and testharness.DetectorDouble.
-type Detection struct {
-	Label      string
-	Confidence float64
-	Box        obs.Box
-}
-
 // track is one tracker-maintained identity. Velocity is in pixels/frame, used only to predict
 // where an unmatched track's box would be on the NEXT frame so a short gap (the brief's 2-second
 // occlusion) still matches by position instead of needing a detection every frame.
@@ -51,7 +43,7 @@ func NewTracker(maxAge int, iouThreshold float64) *Tracker {
 
 // TrackedDetection is one input Detection plus the track ID the tracker assigned it.
 type TrackedDetection struct {
-	Detection
+	obs.Detection
 	TrackID    string
 	FirstFrame int // the track's first frame, for frames-evidence-ID assembly
 }
@@ -62,7 +54,7 @@ type TrackedDetection struct {
 // frames. Detections on the SAME frame are matched independently of label — a mislabelled
 // single-frame detection still continues its track rather than starting a spurious new one,
 // matching ByteTrack's own position-first philosophy.
-func (t *Tracker) Update(frame int, dets []Detection) []TrackedDetection {
+func (t *Tracker) Update(frame int, dets []obs.Detection) []TrackedDetection {
 	predicted := make([]obs.Box, len(t.active))
 	for i, tr := range t.active {
 		predicted[i] = obs.Box{
