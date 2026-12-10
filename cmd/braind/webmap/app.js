@@ -11,8 +11,10 @@ let bounds = null; // {minLat,maxLat,minLon,maxLon} fit to the tracks seen so fa
 let voiceMarkers = []; // [{x,y,entry}] screen positions from the last paint, for click hit-testing
 let detMarkers = []; // [{x,y,entry}] geo-registered video track markers, for click hit-testing
 
+const INSIGHTS_PANEL_WIDTH = 320;
+
 function resize() {
-  canvas.width = window.innerWidth;
+  canvas.width = window.innerWidth - INSIGHTS_PANEL_WIDTH;
   canvas.height = window.innerHeight - 34;
 }
 window.addEventListener('resize', resize);
@@ -197,21 +199,54 @@ canvas.addEventListener('click', (ev) => {
 
 async function tick() {
   try {
-    const [tracksRes, statusRes, voiceRes, detRes] = await Promise.all([
-      fetch('/v1/tracks'), fetch('/v1/status'), fetch('/v1/voice'), fetch('/v1/detections'),
+    const [tracksRes, statusRes, voiceRes, detRes, insightsRes] = await Promise.all([
+      fetch('/v1/tracks'), fetch('/v1/status'), fetch('/v1/voice'), fetch('/v1/detections'), fetch('/v1/insights'),
     ]);
     const tracks = await tracksRes.json();
     const status = await statusRes.json();
     const voice = (await voiceRes.json()) || [];
     const detections = (await detRes.json()) || [];
+    const insights = (await insightsRes.json()) || [];
     fitBounds(tracks || [], voice, detections);
     drawGrid();
     drawTracks(tracks || []);
     drawVoice(voice);
     drawDetections(detections);
     renderStatus(status);
+    renderInsights(insights);
   } catch (e) {
     document.getElementById('status').textContent = 'braind unreachable: ' + e;
+  }
+}
+
+// renderInsights draws the newest-first insight list (phase-5 brief, Part B item 5): one line per
+// insight; clicking a line opens its evidence (a keyframe image when it cites one, plus every
+// cited evidence ID as plain, escaped text — never raw HTML from the server).
+let insightsOpen = new Set(); // evidence IDs the analyst has expanded, preserved across ticks
+function renderInsights(insights) {
+  const panel = document.getElementById('insights-panel');
+  panel.innerHTML = insights.map(ins => {
+    const open = insightsOpen.has(ins.evidence_id);
+    const cls = 'class-' + (ins.class || 'ungrounded');
+    const img = (open && ins.keyframe_evidence_id)
+      ? `<img src="/v1/keyframe?evidence_id=${encodeURIComponent(ins.keyframe_evidence_id)}" alt="keyframe">`
+      : '';
+    const attribution = ins.model_name ? ` · ${escapeHTML(ins.model_name)}` : (ins.rule_id ? ` · ${escapeHTML(ins.rule_id)}` : '');
+    const join = ins.join ? ` · ${escapeHTML(ins.join.distance_m.toFixed(0))}m/${escapeHTML(ins.join.time_gap_s.toFixed(0))}s` : '';
+    const evidence = open
+      ? `<div class="evidence">${escapeHTML(ins.evidence_id)}<br>cites: ${ins.cited_evidence_ids.map(escapeHTML).join(', ')}</div>${img}`
+      : '';
+    return `<div class="insight" data-ev="${escapeHTML(ins.evidence_id)}">` +
+      `<span class="kind">${escapeHTML(ins.kind)}<span class="${cls}"> · ${escapeHTML(ins.class)}</span>${attribution}${join}</span><br>` +
+      `${escapeHTML(ins.text)}${evidence}</div>`;
+  }).join('') || '<div class="insight">no insights yet</div>';
+
+  for (const el of panel.querySelectorAll('.insight[data-ev]')) {
+    el.addEventListener('click', () => {
+      const ev = el.getAttribute('data-ev');
+      if (insightsOpen.has(ev)) insightsOpen.delete(ev); else insightsOpen.add(ev);
+      renderInsights(insights);
+    });
   }
 }
 

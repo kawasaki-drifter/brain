@@ -18,6 +18,7 @@ import (
 	"brain/internal/door/mumble"
 	"brain/internal/door/tak"
 	"brain/internal/door/video"
+	"brain/internal/fuse"
 	"brain/internal/obs"
 	"brain/internal/sealkey"
 	"brain/internal/voice"
@@ -175,6 +176,11 @@ func main() {
 		}
 	}
 
+	if cfg.Fuse.ScanIntervalSeconds > 0 {
+		engine := buildFuseEngine(cfg, roster)
+		go runFuseEngine(ctx, engine, store, time.Duration(cfg.Fuse.ScanIntervalSeconds*float64(time.Second)))
+	}
+
 	srv := newServer(store, takDoor, kafkaDoor, mumbleDoor, roster, videoDoors)
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
 	go func() {
@@ -256,6 +262,66 @@ func pumpVideo(ctx context.Context, d *video.Door, store *obs.Store) {
 		case in := <-d.Items:
 			if _, err := store.Append(ctx, in); err != nil {
 				log.Printf("braind: video: append %s observation: %v", in.Lane, err)
+			}
+		}
+	}
+}
+
+// buildFuseEngine assembles internal/fuse.Engine from config, with the loadout's pinned (tag,
+// digest) overriding the config's VLM fields exactly the way LoadASRArtifact/LoadDetectArtifacts
+// already override their own config fields (brief, Part B item 3: "model from the magazine/
+// loadout path, digest pinned"). A VLM that fails to construct (bad endpoint, no model) logs and
+// leaves Engine.VLM nil — keyframe description simply does not run, never a fatal boot error,
+// since fusion and rules are useful on their own.
+func buildFuseEngine(cfg Config, roster *voice.Roster) *fuse.Engine {
+	fcfg := fuse.Config{
+		MaxJoinDistanceM: cfg.Fuse.MaxJoinDistanceM, MaxJoinTimeGapS: cfg.Fuse.MaxJoinTimeGapS,
+		NetSilentMinutes: cfg.Fuse.NetSilentMinutes, FeedStaleSeconds: cfg.Fuse.FeedStaleSeconds,
+	}
+	for _, a := range cfg.Fuse.Areas {
+		fcfg.Areas = append(fcfg.Areas, fuse.Area{Name: a.Name, CenterLat: a.CenterLat, CenterLon: a.CenterLon, RadiusM: a.RadiusM})
+	}
+
+	vlmModel, vlmDigest := cfg.Fuse.VLMModel, cfg.Fuse.VLMDigest
+	if loadoutPath := inference.ResolveLoadoutPath(); loadoutPath != "" {
+		if a, err := inference.LoadVLMArtifact(loadoutPath); err != nil {
+			log.Fatalf("braind: fuse: loadout %q: %v", loadoutPath, err)
+		} else if a != nil {
+			vlmModel, vlmDigest = a.OllamaTag, a.Digest
+			log.Printf("braind: fuse: VLM model pinned via loadout %q", loadoutPath)
+		}
+	}
+
+	e := &fuse.Engine{Config: fcfg, Roster: roster}
+	if vlmModel != "" {
+		vlm, err := fuse.NewVLMClient(cfg.Fuse.VLMEndpoint, vlmModel, vlmDigest)
+		if err != nil {
+			log.Printf("braind: fuse: VLM client: %v (keyframe description disabled)", err)
+		} else {
+			e.VLM = vlm
+		}
+	}
+	return e
+}
+
+// runFuseEngine re-scans the store on a fixed interval until ctx is cancelled — the fusion
+// engine's own clock, independent of any door's event rate, so a quiet store still eventually
+// fires net_silent/feed_stale.
+func runFuseEngine(ctx context.Context, e *fuse.Engine, store *obs.Store, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			stats, err := e.Scan(ctx, store, time.Now())
+			if err != nil {
+				log.Printf("braind: fuse: scan: %v", err)
+				continue
+			}
+			if stats.Appended > 0 {
+				log.Printf("braind: fuse: scan appended=%d skipped=%d rejected=%d", stats.Appended, stats.Skipped, stats.Rejected)
 			}
 		}
 	}

@@ -54,6 +54,28 @@ type Config struct {
 		DetectorORTLibPath   string `json:"detector_ort_lib_path"`
 		DetectorORTLibSHA256 string `json:"detector_ort_lib_sha256"`
 	} `json:"video"`
+
+	Fuse struct {
+		// ScanIntervalSeconds is how often internal/fuse.Engine re-scans the store; 0 disables the
+		// fusion engine entirely (an honest absence, not a silently-slow default).
+		ScanIntervalSeconds float64 `json:"scan_interval_seconds"`
+		MaxJoinDistanceM    float64 `json:"max_join_distance_m"`
+		MaxJoinTimeGapS     float64 `json:"max_join_time_gap_s"`
+		Areas               []struct {
+			Name      string  `json:"name"`
+			CenterLat float64 `json:"center_lat"`
+			CenterLon float64 `json:"center_lon"`
+			RadiusM   float64 `json:"radius_m"`
+		} `json:"areas"`
+		NetSilentMinutes float64 `json:"net_silent_minutes"`
+		FeedStaleSeconds float64 `json:"feed_stale_seconds"`
+
+		// VLM is "" to disable keyframe description. The endpoint must be loopback — enforced by
+		// internal/fuse.NewVLMClient, not just by this default (CLAUDE.md rule 2, G-NET-1).
+		VLMEndpoint string `json:"vlm_endpoint"` // default "http://127.0.0.1:11435"
+		VLMModel    string `json:"vlm_model"`    // e.g. "qwen2.5vl:7b"; "" disables the VLM
+		VLMDigest   string `json:"vlm_digest"`   // informational unless the loadout overrides it
+	} `json:"fuse"`
 }
 
 // VideoStreamConfig is one subscribed RTSP stream's full configuration (phase-4 brief item 2).
@@ -115,6 +137,21 @@ func LoadConfig() (Config, error) {
 		if cfg.Mumble.MediaDir == "" {
 			cfg.Mumble.MediaDir = filepath.Join(filepath.Dir(cfg.StorePath), "voice-media")
 		}
+	}
+	if cfg.Fuse.MaxJoinDistanceM == 0 {
+		cfg.Fuse.MaxJoinDistanceM = 150
+	}
+	if cfg.Fuse.MaxJoinTimeGapS == 0 {
+		cfg.Fuse.MaxJoinTimeGapS = 120
+	}
+	if cfg.Fuse.NetSilentMinutes == 0 {
+		cfg.Fuse.NetSilentMinutes = 10
+	}
+	if cfg.Fuse.FeedStaleSeconds == 0 {
+		cfg.Fuse.FeedStaleSeconds = 30
+	}
+	if cfg.Fuse.VLMEndpoint == "" {
+		cfg.Fuse.VLMEndpoint = "http://127.0.0.1:11435"
 	}
 	for i := range cfg.Video.Streams {
 		s := &cfg.Video.Streams[i]

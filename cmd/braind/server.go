@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"time"
 
 	"brain/internal/door/kafka"
@@ -36,6 +37,7 @@ func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbl
 	s.mux.HandleFunc("/v1/voice", s.handleVoice)
 	s.mux.HandleFunc("/v1/detections", s.handleDetections)
 	s.mux.HandleFunc("/v1/keyframe", s.handleKeyframe)
+	s.mux.HandleFunc("/v1/insights", s.handleInsights)
 	s.mux.Handle("/", http.FileServer(http.FS(mustSub(webmapFS, "webmap"))))
 	return s.mux
 }
@@ -418,4 +420,63 @@ func (s *server) handleKeyframe(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Write(data)
+}
+
+// insightEntry is one insight, shaped for the map side panel (phase-5 brief, Part B item 5):
+// every field that reaches the browser is plain data — the page's own JS escapes it before
+// touching the DOM (webmap/app.js's escapeHTML, the same convention showTrackPanel/showVoicePanel
+// already use), never raw HTML composed on this side.
+type insightEntry struct {
+	EvidenceID         string     `json:"evidence_id"`
+	Kind               string     `json:"kind"`
+	Class              string     `json:"class"`
+	Text               string     `json:"text"`
+	TSource            string     `json:"t_source,omitempty"`
+	CitedEvidenceIDs   []string   `json:"cited_evidence_ids"`
+	Join               *obs.Join  `json:"join,omitempty"`
+	RuleID             string     `json:"rule_id,omitempty"`
+	ModelName          string     `json:"model_name,omitempty"`
+	WeightsDigest      string     `json:"weights_digest,omitempty"`
+	KeyframeEvidenceID string     `json:"keyframe_evidence_id,omitempty"`
+	sortTime           *time.Time // not serialized; handleInsights' own newest-first ordering key
+}
+
+// handleInsights serves every "insight" lane observation, newest first (brief: "one line per
+// insight, newest first, each opening its evidence") — the fused claims, rule firings and VLM
+// keyframe descriptions internal/fuse.Engine has appended to the store.
+func (s *server) handleInsights(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	all, err := s.store.All(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	var out []insightEntry
+	for _, o := range all {
+		if o.Lane != obs.LaneInsight {
+			continue
+		}
+		var p obs.InsightPayload
+		if json.Unmarshal(o.Payload, &p) != nil {
+			continue
+		}
+		e := insightEntry{
+			EvidenceID: o.EvidenceID, Kind: string(p.Kind), Class: string(p.Class), Text: p.Text,
+			CitedEvidenceIDs: p.CitedEvidenceIDs, Join: p.Join, RuleID: p.RuleID,
+			ModelName: p.ModelName, WeightsDigest: p.WeightsDigest, KeyframeEvidenceID: p.KeyframeEvidenceID,
+		}
+		t := o.TReceipt
+		if o.TSource != nil {
+			t = *o.TSource
+		}
+		e.TSource = t.UTC().Format(time.RFC3339)
+		e.sortTime = &t
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].sortTime.After(*out[j].sortTime) })
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
 }

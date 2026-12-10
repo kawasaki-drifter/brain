@@ -17,6 +17,15 @@
   #voice-panel .close, #track-panel .close { float: right; cursor: pointer; opacity: 0.6; margin-left: 10px; }
   #voice-panel .evidence, #track-panel .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 6px; }
   #track-panel img { max-width: 240px; display: block; margin-top: 6px; border: 1px solid #243034; }
+  #insights-panel { position: absolute; top: 34px; right: 0; bottom: 0; width: 320px; overflow-y: auto;
+             background: #11181a; border-left: 1px solid #243034; font-size: 12px; z-index: 2; }
+  #insights-panel .insight { padding: 8px 10px; border-bottom: 1px solid #1c2a2e; cursor: pointer; }
+  #insights-panel .insight:hover { background: #162022; }
+  #insights-panel .insight .kind { color: #8fb; font-size: 10px; text-transform: uppercase; }
+  #insights-panel .insight .class-inferred { color: #e0c36a; }
+  #insights-panel .insight .class-computed { color: #6fb3dc; }
+  #insights-panel .insight .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 4px; }
+  #insights-panel .insight img { max-width: 280px; display: block; margin-top: 6px; border: 1px solid #243034; }
 </style>
 </head>
 <body>
@@ -25,6 +34,7 @@
 <div id="legend">plain grid · no tiles loaded over the network (CLAUDE.md rule 3) · door shown per label · ◆ grid pin · ○ speech marker (no grid, last known position) · ▲ geo-registered video track</div>
 <div id="voice-panel"></div>
 <div id="track-panel"></div>
+<div id="insights-panel"></div>
 <script src="app.js"></script>
 </body>
 </html>
