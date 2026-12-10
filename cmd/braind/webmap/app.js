@@ -114,13 +114,13 @@ function showVoicePanel(entry) {
   const panel = document.getElementById('voice-panel');
   const who = entry.callsign || entry.mumble_user;
   panel.innerHTML = `<span class="close" onclick="document.getElementById('voice-panel').style.display='none'">✕</span>` +
-    `<b>${who}</b> · ${entry.channel} · ${entry.start}<br>${escapeHTML(entry.text)}` +
-    `<div class="evidence">${entry.evidence_id}</div>`;
+    `<b>${escapeHTML(who)}</b> · ${escapeHTML(entry.channel)} · ${escapeHTML(entry.start)}<br>${escapeHTML(entry.text)}` +
+    `<div class="evidence">${escapeHTML(entry.evidence_id)}</div>`;
   panel.style.display = 'block';
 }
 
 function escapeHTML(s) {
-  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 canvas.addEventListener('click', (ev) => {
@@ -164,7 +164,7 @@ function renderStatus(s) {
   door('Kafka', s.kafka);
   for (const [channel, m] of Object.entries(s.mumble || {})) {
     const cls = m.connected ? 'ok' : 'bad';
-    parts.push(`<span class="${cls}">Mumble/${channel}: ${m.connected ? 'connected' : 'down'} · in ${m.events_in} · rejected ${m.rejected} · audio-sent ${m.audio_bytes_sent}B</span>`);
+    parts.push(`<span class="${cls}">Mumble/${escapeHTML(channel)}: ${m.connected ? 'connected' : 'down'} · in ${m.events_in} · rejected ${m.rejected} · audio-sent ${m.audio_bytes_sent}B</span>`);
   }
   document.getElementById('status').innerHTML = parts.join('') || 'no doors configured';
 }
