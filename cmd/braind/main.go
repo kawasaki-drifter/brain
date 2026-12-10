@@ -17,9 +17,11 @@ import (
 	"brain/internal/door/kafka"
 	"brain/internal/door/mumble"
 	"brain/internal/door/tak"
+	"brain/internal/door/video"
 	"brain/internal/obs"
 	"brain/internal/sealkey"
 	"brain/internal/voice"
+	"brain/services/detect"
 	"brain/services/inference"
 )
 
@@ -132,7 +134,48 @@ func main() {
 		go pumpMumble(ctx, mumbleDoor, store, tr, roster, cfg.Mumble.MediaDir)
 	}
 
-	srv := newServer(store, takDoor, kafkaDoor, mumbleDoor, roster)
+	videoDoors := map[string]*video.Door{}
+	var detectClient *detect.Client
+	if len(cfg.Video.Streams) > 0 {
+		detectORTLibPath, detectORTLibSHA256 := cfg.Video.DetectorORTLibPath, cfg.Video.DetectorORTLibSHA256
+		detectModelPath, detectModelSHA256 := cfg.Video.DetectorModelPath, cfg.Video.DetectorModelSHA256
+		if loadoutPath := inference.ResolveLoadoutPath(); loadoutPath != "" {
+			if a, err := inference.LoadDetectArtifacts(loadoutPath); err != nil {
+				log.Fatalf("braind: video: loadout %q: %v", loadoutPath, err)
+			} else if a != nil {
+				detectORTLibPath, detectORTLibSHA256 = a.ORTLib.Path, a.ORTLib.SHA256
+				detectModelPath, detectModelSHA256 = a.Model.Path, a.Model.SHA256
+				log.Printf("braind: video: detector model pinned via loadout %q", loadoutPath)
+			}
+		}
+		if cfg.Video.RFDETRBinPath == "" {
+			log.Fatalf("braind: video: rfdetr_bin_path is required when video streams are configured")
+		}
+		var err error
+		detectClient, err = detect.NewClient(cfg.Video.RFDETRBinPath,
+			detect.Pinned{Path: detectORTLibPath, SHA256: detectORTLibSHA256},
+			detect.Pinned{Path: detectModelPath, SHA256: detectModelSHA256},
+			"rfdetr-nano")
+		if err != nil {
+			log.Fatalf("braind: video: detector: %v", err)
+		}
+		defer detectClient.Close()
+
+		for _, sc := range cfg.Video.Streams {
+			d := video.New(video.Config{
+				StreamID: sc.Name, RTSPURL: sc.RTSPURL, Width: sc.Width, Height: sc.Height,
+				FPS: sc.FPS, DetectRate: sc.DetectRate, KLVListenAddr: sc.KLVListenAddr,
+				MaxTrackAgeFrames: sc.MaxTrackAgeFrames, IoUThreshold: sc.IoUThreshold, MaxCentroidDist: sc.MaxCentroidDist,
+				Detector: detectClient, ModelName: detectClient.ModelName(), WeightsDigest: detectClient.WeightsDigest(),
+				GroundElevM: sc.GroundElevM,
+			})
+			videoDoors[sc.Name] = d
+			go d.Run(ctx, store)
+			go pumpVideo(ctx, d, store)
+		}
+	}
+
+	srv := newServer(store, takDoor, kafkaDoor, mumbleDoor, roster, videoDoors)
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
 	go func() {
 		log.Printf("braind: listening on http://%s (loopback only)", cfg.ListenAddr)
@@ -196,6 +239,23 @@ func pumpMumble(ctx context.Context, d *mumble.Door, store *obs.Store, tr *voice
 			}
 			if _, err := store.Append(ctx, transcriptObs); err != nil {
 				log.Printf("braind: voice: append transcript obs: %v", err)
+			}
+		}
+	}
+}
+
+// pumpVideo appends every "klv" and "detection" observation Door emits. Both lanes are built
+// entirely from this package's own data (never raw wire bytes handed straight to the store the
+// way a CoT XML blob is), so a schema rejection here would mean a bug in internal/door/video
+// itself, not an untrusted feed — logged plainly rather than folded into a per-lane counter.
+func pumpVideo(ctx context.Context, d *video.Door, store *obs.Store) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case in := <-d.Items:
+			if _, err := store.Append(ctx, in); err != nil {
+				log.Printf("braind: video: append %s observation: %v", in.Lane, err)
 			}
 		}
 	}

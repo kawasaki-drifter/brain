@@ -10,6 +10,7 @@ import (
 	"brain/internal/door/kafka"
 	"brain/internal/door/mumble"
 	"brain/internal/door/tak"
+	"brain/internal/door/video"
 	"brain/internal/obs"
 	"brain/internal/voice"
 )
@@ -24,13 +25,17 @@ type server struct {
 	kafkaDoor  *kafka.Door
 	mumbleDoor *mumble.Door
 	roster     *voice.Roster
+	videoDoors map[string]*video.Door
+	startedAt  time.Time // for statusVideo's fps_decoded/fps_detected, the door itself keeps no clock
 }
 
-func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbleDoor *mumble.Door, roster *voice.Roster) http.Handler {
-	s := &server{mux: http.NewServeMux(), store: store, takDoor: takDoor, kafkaDoor: kafkaDoor, mumbleDoor: mumbleDoor, roster: roster}
+func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbleDoor *mumble.Door, roster *voice.Roster, videoDoors map[string]*video.Door) http.Handler {
+	s := &server{mux: http.NewServeMux(), store: store, takDoor: takDoor, kafkaDoor: kafkaDoor, mumbleDoor: mumbleDoor, roster: roster, videoDoors: videoDoors, startedAt: time.Now()}
 	s.mux.HandleFunc("/v1/status", s.handleStatus)
 	s.mux.HandleFunc("/v1/tracks", s.handleTracks)
 	s.mux.HandleFunc("/v1/voice", s.handleVoice)
+	s.mux.HandleFunc("/v1/detections", s.handleDetections)
+	s.mux.HandleFunc("/v1/keyframe", s.handleKeyframe)
 	s.mux.Handle("/", http.FileServer(http.FS(mustSub(webmapFS, "webmap"))))
 	return s.mux
 }
@@ -54,7 +59,29 @@ type statusResponse struct {
 	TAKMulticast   *statusDoor                  `json:"tak_multicast,omitempty"`
 	Kafka          *statusDoor                  `json:"kafka,omitempty"`
 	Mumble         map[string]*statusMumble     `json:"mumble,omitempty"`
+	Video          map[string]*statusVideo      `json:"video,omitempty"`
 	RejectedByLane map[string]obs.RejectedStats `json:"rejected_by_lane"`
+}
+
+// statusVideo is the per-stream §9 counter block (phase-4 brief item 9): connected, fps decoded,
+// fps detected, KLV ok/rejected, bytes classified. fps is computed here from the raw counters and
+// the process's own uptime (handleStatus's caller), not stored on the door itself — the door only
+// ever counts, it does not keep a clock.
+type statusVideo struct {
+	Connected      bool    `json:"connected"`
+	FramesDecoded  int64   `json:"frames_decoded"`
+	FramesDetected int64   `json:"frames_detected"`
+	FPSDecoded     float64 `json:"fps_decoded"`
+	FPSDetected    float64 `json:"fps_detected"`
+	KLVOk          int64   `json:"klv_ok"`
+	KLVRejected    int64   `json:"klv_rejected"`
+	LastRejection  string  `json:"last_rejection,omitempty"`
+	VideoBytesIn   int64   `json:"video_bytes_in"`
+	KLVBytesIn     int64   `json:"klv_bytes_in"`
+	// KLVBytesSent must read 0 for the life of the process (mirrors audio_bytes_sent's role in
+	// statusMumble) — shown here, not just asserted by the gate, so the live demo can be watched
+	// making the same claim G-VID-3 checks.
+	KLVBytesSent int64 `json:"klv_bytes_sent"`
 }
 
 // statusMumble is the per-channel voice-door counter block. AudioBytesSent is the one that
@@ -124,6 +151,35 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 				HandshakeBytes: st.HandshakeBytes.Load(),
 				ProtocolBytes:  st.ProtocolBytes.Load(),
 				AudioBytesSent: st.AudioBytesSent.Load(),
+			}
+		}
+	}
+	if len(s.videoDoors) > 0 {
+		resp.Video = map[string]*statusVideo{}
+		uptime := time.Since(s.startedAt).Seconds()
+		for name, d := range s.videoDoors {
+			st := d.Stats
+			var lastRej string
+			if p := st.LastRejection.Load(); p != nil {
+				lastRej = *p
+			}
+			decoded, detected := st.FramesDecoded.Load(), st.FramesDetected.Load()
+			fpsDecoded, fpsDetected := 0.0, 0.0
+			if uptime > 0 {
+				fpsDecoded, fpsDetected = float64(decoded)/uptime, float64(detected)/uptime
+			}
+			resp.Video[name] = &statusVideo{
+				Connected:      st.Connected.Load(),
+				FramesDecoded:  decoded,
+				FramesDetected: detected,
+				FPSDecoded:     fpsDecoded,
+				FPSDetected:    fpsDetected,
+				KLVOk:          st.KLVOk.Load(),
+				KLVRejected:    st.KLVRejected.Load(),
+				LastRejection:  lastRej,
+				VideoBytesIn:   st.VideoBytesIn.Load(),
+				KLVBytesIn:     st.KLVBytesIn.Load(),
+				KLVBytesSent:   st.KLVBytesSent.Load(),
 			}
 		}
 	}
@@ -275,4 +331,86 @@ func (s *server) handleVoice(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(entries)
+}
+
+// trackSummary is one geo-registered video track, shaped for the map page (phase-4 brief item 8):
+// a trail of geo points plus whatever the last detection on it carries, so a click can show the
+// keyframe, label, confidence, model and evidence ID.
+type trackSummary struct {
+	StreamID      string       `json:"stream_id"`
+	TrackID       string       `json:"track_id"`
+	Label         string       `json:"label"`
+	Confidence    float64      `json:"confidence"`
+	ModelName     string       `json:"model_name"`
+	WeightsDigest string       `json:"weights_digest"`
+	EvidenceID    string       `json:"evidence_id"` // the frames evidence ID this track's keyframe is stored under
+	Trail         [][2]float64 `json:"trail"`       // [lat,lon] per geo-registered detection, in frame order
+	LastErrM      float64      `json:"last_err_m"`
+}
+
+func (s *server) handleDetections(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	all, err := s.store.All(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	byTrack := map[string]*trackSummary{}
+	var order []string
+	for _, o := range all {
+		if o.Lane != obs.LaneDetection {
+			continue
+		}
+		var p obs.DetectionPayload
+		if json.Unmarshal(o.Payload, &p) != nil {
+			continue
+		}
+		key := p.StreamID + "/" + p.TrackID
+		t := byTrack[key]
+		if t == nil {
+			t = &trackSummary{StreamID: p.StreamID, TrackID: p.TrackID, EvidenceID: p.FramesEvID}
+			byTrack[key] = t
+			order = append(order, key)
+		}
+		t.Label = p.Label
+		t.Confidence = p.Confidence
+		t.ModelName = p.ModelName
+		t.WeightsDigest = p.WeightsDigest
+		if p.Geo != nil {
+			t.Trail = append(t.Trail, [2]float64{p.Geo.Lat, p.Geo.Lon})
+			t.LastErrM = p.Geo.ErrM
+		}
+	}
+
+	out := make([]*trackSummary, 0, len(order))
+	for _, key := range order {
+		out = append(out, byTrack[key])
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
+}
+
+// handleKeyframe resolves a stored track keyframe by the evidence ID a detection cites
+// (G-VID-7's "resolves to a stored keyframe"). A miss is a 404, not an invented placeholder image.
+func (s *server) handleKeyframe(w http.ResponseWriter, r *http.Request) {
+	evidenceID := r.URL.Query().Get("evidence_id")
+	if evidenceID == "" {
+		http.Error(w, "evidence_id is required", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	data, contentType, ok, err := s.store.GetBlob(ctx, evidenceID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "no keyframe stored for this evidence ID", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Write(data)
 }
