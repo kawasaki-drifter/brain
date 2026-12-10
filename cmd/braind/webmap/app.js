@@ -9,6 +9,7 @@ const DOOR_COLOR = { tak: '#6fb3dc', 'tak-stream': '#6fb3dc', 'tak-multicast': '
 
 let bounds = null; // {minLat,maxLat,minLon,maxLon} fit to the tracks seen so far
 let voiceMarkers = []; // [{x,y,entry}] screen positions from the last paint, for click hit-testing
+let detMarkers = []; // [{x,y,entry}] geo-registered video track markers, for click hit-testing
 
 function resize() {
   canvas.width = window.innerWidth;
@@ -25,7 +26,7 @@ function project(lat, lon) {
   return [x, y];
 }
 
-function fitBounds(tracks, voice) {
+function fitBounds(tracks, voice, detections) {
   let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
   for (const t of tracks) {
     for (const [lat, lon] of t.trail) {
@@ -37,6 +38,12 @@ function fitBounds(tracks, voice) {
     if (v.lat == null) continue;
     minLat = Math.min(minLat, v.lat); maxLat = Math.max(maxLat, v.lat);
     minLon = Math.min(minLon, v.lon); maxLon = Math.max(maxLon, v.lon);
+  }
+  for (const d of detections) {
+    for (const [lat, lon] of (d.trail || [])) {
+      minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
+      minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon);
+    }
   }
   if (minLat > maxLat) return; // nothing to show yet
   const latPad = Math.max((maxLat - minLat) * 0.15, 0.002);
@@ -110,6 +117,53 @@ function drawVoice(voice) {
   }
 }
 
+// drawDetections renders each geo-registered video track's trail plus a triangle marker at its
+// latest point — a marker style distinct from both CoT's circles and voice's diamonds/rings
+// (phase-4 brief item 8), in a colour distinct from DOOR_COLOR's tak/kafka palette so a track is
+// never mistaken for a CoT source.
+const VIDEO_TRACK_COLOR = '#c678dd';
+
+function drawDetections(detections) {
+  detMarkers = [];
+  for (const d of detections) {
+    const trail = d.trail || [];
+    if (trail.length === 0) continue;
+    ctx.strokeStyle = VIDEO_TRACK_COLOR;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    trail.forEach(([lat, lon], i) => {
+      const [x, y] = project(lat, lon);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    const [lat, lon] = trail[trail.length - 1];
+    const [x, y] = project(lat, lon);
+    ctx.fillStyle = VIDEO_TRACK_COLOR;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 7); ctx.lineTo(x + 7, y + 6); ctx.lineTo(x - 7, y + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#d7e0e0';
+    ctx.font = '12px -apple-system, sans-serif';
+    ctx.fillText(`${d.label || 'object'} [${d.stream_id}]`, x + 9, y - 6);
+
+    detMarkers.push({ x, y, entry: d });
+  }
+}
+
+function showTrackPanel(entry) {
+  const panel = document.getElementById('track-panel');
+  const img = entry.evidence_id
+    ? `<img src="/v1/keyframe?evidence_id=${encodeURIComponent(entry.evidence_id)}" alt="keyframe">`
+    : '';
+  panel.innerHTML = `<span class="close" onclick="document.getElementById('track-panel').style.display='none'">✕</span>` +
+    `<b>${escapeHTML(entry.label)}</b> · conf ${escapeHTML((entry.confidence ?? 0).toFixed(2))} · ${escapeHTML(entry.model_name)}` +
+    `${img}` +
+    `<div class="evidence">${escapeHTML(entry.evidence_id)} · err ~${escapeHTML((entry.last_err_m ?? 0).toFixed(1))}m</div>`;
+  panel.style.display = 'block';
+}
+
 function showVoicePanel(entry) {
   const panel = document.getElementById('voice-panel');
   const who = entry.callsign || entry.mumble_user;
@@ -127,25 +181,34 @@ canvas.addEventListener('click', (ev) => {
   const rect = canvas.getBoundingClientRect();
   const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
   let nearest = null, nearestDist = 12; // px hit-test radius
+  let nearestIsDetection = false;
   for (const m of voiceMarkers) {
     const d = Math.hypot(m.x - x, m.y - y);
-    if (d < nearestDist) { nearest = m; nearestDist = d; }
+    if (d < nearestDist) { nearest = m; nearestDist = d; nearestIsDetection = false; }
   }
-  if (nearest) showVoicePanel(nearest.entry);
+  for (const m of detMarkers) {
+    const d = Math.hypot(m.x - x, m.y - y);
+    if (d < nearestDist) { nearest = m; nearestDist = d; nearestIsDetection = true; }
+  }
+  if (nearest) {
+    if (nearestIsDetection) showTrackPanel(nearest.entry); else showVoicePanel(nearest.entry);
+  }
 });
 
 async function tick() {
   try {
-    const [tracksRes, statusRes, voiceRes] = await Promise.all([
-      fetch('/v1/tracks'), fetch('/v1/status'), fetch('/v1/voice'),
+    const [tracksRes, statusRes, voiceRes, detRes] = await Promise.all([
+      fetch('/v1/tracks'), fetch('/v1/status'), fetch('/v1/voice'), fetch('/v1/detections'),
     ]);
     const tracks = await tracksRes.json();
     const status = await statusRes.json();
     const voice = (await voiceRes.json()) || [];
-    fitBounds(tracks || [], voice);
+    const detections = (await detRes.json()) || [];
+    fitBounds(tracks || [], voice, detections);
     drawGrid();
     drawTracks(tracks || []);
     drawVoice(voice);
+    drawDetections(detections);
     renderStatus(status);
   } catch (e) {
     document.getElementById('status').textContent = 'braind unreachable: ' + e;
@@ -165,6 +228,10 @@ function renderStatus(s) {
   for (const [channel, m] of Object.entries(s.mumble || {})) {
     const cls = m.connected ? 'ok' : 'bad';
     parts.push(`<span class="${cls}">Mumble/${escapeHTML(channel)}: ${m.connected ? 'connected' : 'down'} · in ${m.events_in} · rejected ${m.rejected} · audio-sent ${m.audio_bytes_sent}B</span>`);
+  }
+  for (const [name, v] of Object.entries(s.video || {})) {
+    const cls = v.connected ? 'ok' : 'bad';
+    parts.push(`<span class="${cls}">Video/${escapeHTML(name)}: ${v.connected ? 'connected' : 'down'} · ${v.fps_decoded.toFixed(1)}fps decoded · ${v.fps_detected.toFixed(1)}fps detected · klv ok ${v.klv_ok}/rejected ${v.klv_rejected} · klv-sent ${v.klv_bytes_sent}B</span>`);
   }
   document.getElementById('status').innerHTML = parts.join('') || 'no doors configured';
 }

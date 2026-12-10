@@ -11,18 +11,20 @@
   .ok { color: #6fdc8c; } .bad { color: #e06a6a; } .stale { color: #e0c36a; }
   canvas { display: block; position: absolute; top: 34px; left: 0; }
   #legend { position: absolute; bottom: 8px; left: 10px; font-size: 11px; opacity: 0.8; z-index: 2; }
-  #voice-panel { position: absolute; bottom: 8px; right: 10px; max-width: 420px; font-size: 12px;
+  #voice-panel, #track-panel { position: absolute; bottom: 8px; right: 10px; max-width: 420px; font-size: 12px;
              background: #11181a; border: 1px solid #243034; border-radius: 4px; padding: 10px 12px;
              z-index: 3; display: none; }
-  #voice-panel .close { float: right; cursor: pointer; opacity: 0.6; margin-left: 10px; }
-  #voice-panel .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 6px; }
+  #voice-panel .close, #track-panel .close { float: right; cursor: pointer; opacity: 0.6; margin-left: 10px; }
+  #voice-panel .evidence, #track-panel .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 6px; }
+  #track-panel img { max-width: 240px; display: block; margin-top: 6px; border: 1px solid #243034; }
 </style>
 </head>
 <body>
 <div id="status"></div>
 <canvas id="map"></canvas>
-<div id="legend">plain grid · no tiles loaded over the network (CLAUDE.md rule 3) · door shown per label · ◆ grid pin · ○ speech marker (no grid, last known position)</div>
+<div id="legend">plain grid · no tiles loaded over the network (CLAUDE.md rule 3) · door shown per label · ◆ grid pin · ○ speech marker (no grid, last known position) · ▲ geo-registered video track</div>
 <div id="voice-panel"></div>
+<div id="track-panel"></div>
 <script src="app.js"></script>
 </body>
 </html>
