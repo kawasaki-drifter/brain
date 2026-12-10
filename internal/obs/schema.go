@@ -29,16 +29,21 @@ func ValidateCoTPayload(raw json.RawMessage) (CoTPayload, error) {
 	return p, nil
 }
 
-// ValidatePayload dispatches on lane. Lanes other than "cot" are phase-2 schema stubs per the
-// brief (§3 of the design doc lists their shape; only "cot" has a producer in this phase) — they
-// validate only that the payload is well-formed JSON, so a later phase can tighten them without
-// changing this function's signature.
+// ValidatePayload dispatches on lane. "voice", "sensor" and "transcript" are phase-2 schema
+// stubs still (§3 of the design doc lists their shape; this phase gives "video"/"klv"/
+// "detection" a real producer) — those three validate only that the payload is well-formed JSON.
 func ValidatePayload(lane Lane, raw json.RawMessage) error {
 	switch lane {
 	case LaneCoT:
 		_, err := ValidateCoTPayload(raw)
 		return err
-	case LaneVoice, LaneVideo, LaneKLV, LaneSensor, LaneDetection, LaneTranscript:
+	case LaneVideo:
+		return validateVideoPayload(raw)
+	case LaneKLV:
+		return validateKLVPayload(raw)
+	case LaneDetection:
+		return validateDetectionPayload(raw)
+	case LaneVoice, LaneSensor, LaneTranscript:
 		if !json.Valid(raw) {
 			return fmt.Errorf("%w: %s: invalid JSON", ErrSchema, lane)
 		}
@@ -46,4 +51,46 @@ func ValidatePayload(lane Lane, raw json.RawMessage) error {
 	default:
 		return fmt.Errorf("%w: unknown lane %q", ErrSchema, lane)
 	}
+}
+
+func validateVideoPayload(raw json.RawMessage) error {
+	var p VideoPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return fmt.Errorf("%w: video: invalid JSON: %v", ErrSchema, err)
+	}
+	if p.StreamID == "" {
+		return fmt.Errorf("%w: video: missing stream_id", ErrSchema)
+	}
+	return nil
+}
+
+func validateKLVPayload(raw json.RawMessage) error {
+	var p KLVPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return fmt.Errorf("%w: klv: invalid JSON: %v", ErrSchema, err)
+	}
+	if p.StreamID == "" {
+		return fmt.Errorf("%w: klv: missing stream_id", ErrSchema)
+	}
+	return nil
+}
+
+func validateDetectionPayload(raw json.RawMessage) error {
+	var p DetectionPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return fmt.Errorf("%w: detection: invalid JSON: %v", ErrSchema, err)
+	}
+	if p.StreamID == "" {
+		return fmt.Errorf("%w: detection: missing stream_id", ErrSchema)
+	}
+	if p.Label == "" {
+		return fmt.Errorf("%w: detection: missing label", ErrSchema)
+	}
+	if p.TrackID == "" {
+		return fmt.Errorf("%w: detection: missing track_id", ErrSchema)
+	}
+	if p.FramesEvID == "" {
+		return fmt.Errorf("%w: detection: missing frames_evidence_id", ErrSchema)
+	}
+	return nil
 }

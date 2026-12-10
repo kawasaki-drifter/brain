@@ -102,8 +102,44 @@ CREATE TABLE IF NOT EXISTS observations (
 );
 CREATE INDEX IF NOT EXISTS idx_obs_evidence ON observations(evidence_id);
 CREATE INDEX IF NOT EXISTS idx_obs_lane ON observations(lane);
+CREATE TABLE IF NOT EXISTS blobs (
+	evidence_id TEXT PRIMARY KEY,
+	content_type TEXT NOT NULL,
+	data        BLOB NOT NULL
+);
 `)
 	return err
+}
+
+// PutBlob stores one binary artefact (phase-4 brief item 7: "one JPEG keyframe per track
+// segment") keyed by the evidence ID it is resolved from — the SAME sealed store and DEK as every
+// observation (no second store, no second custody story), overwriting any prior blob under the
+// same key (a keyframe is a derived artefact, not an observation; it has no append-only
+// obligation).
+func (s *Store) PutBlob(ctx context.Context, evidenceID, contentType string, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO blobs (evidence_id, content_type, data) VALUES (?, ?, ?)
+		 ON CONFLICT(evidence_id) DO UPDATE SET content_type=excluded.content_type, data=excluded.data`,
+		evidenceID, contentType, data)
+	return err
+}
+
+// GetBlob resolves a blob by the evidence ID it was stored under. ok is false, err is nil, when
+// no blob exists for that ID (an honest miss, not an error — a detection's cited frames evidence
+// ID may have no keyframe if it was never the first detection of a track segment).
+func (s *Store) GetBlob(ctx context.Context, evidenceID string) (data []byte, contentType string, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row := s.db.QueryRowContext(ctx, `SELECT content_type, data FROM blobs WHERE evidence_id = ?`, evidenceID)
+	if err := row.Scan(&contentType, &data); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, "", false, nil
+		}
+		return nil, "", false, err
+	}
+	return data, contentType, true, nil
 }
 
 // Input is what a door hands the store before an obs_id/evidence_id exist.
