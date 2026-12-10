@@ -7,6 +7,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net"
@@ -17,15 +18,47 @@ import (
 	"brain/internal/testharness"
 )
 
+// posesFile mirrors cmd/auairgen's own posesFile shape exactly (phase-5 addition, Part A item 4):
+// an ordered KLVPose list and the frame rate to pace sends at, for a real (not synthetic) clip's
+// own telemetry.
+type posesFile struct {
+	FPS   float64               `json:"fps"`
+	Poses []testharness.KLVPose `json:"poses"`
+}
+
+func loadPoses(path string) ([]testharness.KLVPose, float64, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	var pf posesFile
+	if err := json.Unmarshal(raw, &pf); err != nil {
+		return nil, 0, err
+	}
+	return pf.Poses, pf.FPS, nil
+}
+
 func main() {
 	rtspURL := flag.String("rtsp-url", "rtsp://127.0.0.1:8554/patrol-1", "where to PUBLISH the clip (mediamtx's own ingest path)")
 	klvAddr := flag.String("klv-addr", "127.0.0.1:9999", "UDP address to send the KLV sidecar to (brain's door.Config.KLVListenAddr)")
 	clipFile := flag.String("clip", "testdata/video/clip.ts", "the rendered clip to publish")
+	posesJSON := flag.String("poses-json", "", "optional: a posesFile JSON (cmd/auairgen's own output) to send as KLV instead of the synthetic scenario's own poses")
 	flag.Parse()
+
+	var poses []testharness.KLVPose
+	fps := 0.0
+	if *posesJSON != "" {
+		var err error
+		poses, fps, err = loadPoses(*posesJSON)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "videopub: loading -poses-json:", err)
+			os.Exit(1)
+		}
+	}
 
 	errCh := make(chan error, 2)
 	go func() { errCh <- publishLoop(*clipFile, *rtspURL) }()
-	go func() { errCh <- klvLoop(*klvAddr) }()
+	go func() { errCh <- klvLoop(*klvAddr, poses, fps) }()
 
 	fmt.Printf("videopub: publishing %s to %s, KLV sidecar to %s (ctrl-C to stop)\n", *clipFile, *rtspURL, *klvAddr)
 	if err := <-errCh; err != nil {
@@ -46,20 +79,30 @@ func publishLoop(clipFile, rtspURL string) error {
 	return cmd.Run()
 }
 
-// klvLoop sends the scenario's own KLV, one packet per frame, paced to the clip's own frame rate
-// and looping forever in step with publishLoop's "-stream_loop -1".
-func klvLoop(addr string) error {
+// klvLoop sends poses (the synthetic scenario's own, or -poses-json's real AU-AIR telemetry when
+// given) one packet per frame, paced to the clip's own frame rate, looping forever in step with
+// publishLoop's "-stream_loop -1".
+func klvLoop(addr string, poses []testharness.KLVPose, fps float64) error {
 	conn, err := net.Dial("udp", addr)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 
-	sc := testharness.GenerateVideoScenario()
-	frameDur := time.Second / time.Duration(sc.FPS)
-	for {
+	if poses == nil {
+		sc := testharness.GenerateVideoScenario()
+		fps = float64(sc.FPS)
 		for _, fg := range sc.Frames {
-			pkt := testharness.EncodeKLV(fg.Pose)
+			poses = append(poses, fg.Pose)
+		}
+	}
+	if fps <= 0 {
+		fps = 5.0
+	}
+	frameDur := time.Duration(float64(time.Second) / fps)
+	for {
+		for _, pose := range poses {
+			pkt := testharness.EncodeKLV(pose)
 			// Best-effort: a connected UDP socket with no listener yet (brain's door starting up
 			// after this publisher, or restarting) reports a send error here, but that must not
 			// take the whole publisher down — the video stream keeps looping regardless of
