@@ -8,6 +8,7 @@ const ctx = canvas.getContext('2d');
 const DOOR_COLOR = { tak: '#6fb3dc', 'tak-stream': '#6fb3dc', 'tak-multicast': '#6fb3dc', kafka: '#dca86f' };
 
 let bounds = null; // {minLat,maxLat,minLon,maxLon} fit to the tracks seen so far
+let voiceMarkers = []; // [{x,y,entry}] screen positions from the last paint, for click hit-testing
 
 function resize() {
   canvas.width = window.innerWidth;
@@ -24,7 +25,7 @@ function project(lat, lon) {
   return [x, y];
 }
 
-function fitBounds(tracks) {
+function fitBounds(tracks, voice) {
   let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
   for (const t of tracks) {
     for (const [lat, lon] of t.trail) {
@@ -32,7 +33,12 @@ function fitBounds(tracks) {
       minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon);
     }
   }
-  if (minLat > maxLat) return; // no tracks yet
+  for (const v of voice) {
+    if (v.lat == null) continue;
+    minLat = Math.min(minLat, v.lat); maxLat = Math.max(maxLat, v.lat);
+    minLon = Math.min(minLon, v.lon); maxLon = Math.max(maxLon, v.lon);
+  }
+  if (minLat > maxLat) return; // nothing to show yet
   const latPad = Math.max((maxLat - minLat) * 0.15, 0.002);
   const lonPad = Math.max((maxLon - minLon) * 0.15, 0.002);
   bounds = { minLat: minLat - latPad, maxLat: maxLat + latPad, minLon: minLon - lonPad, maxLon: maxLon + lonPad };
@@ -78,16 +84,68 @@ function drawTracks(tracks) {
   }
 }
 
+// drawVoice renders a pin for every voice entry with a derivable position: a diamond when the
+// position came from a spoken grid, a ring when it fell back to the speaker's last known CoT
+// position (brief item 7) — never anything for an entry with no position at all (an unplaceable
+// grid stays cited in /v1/voice's data but is not drawn here, honestly, rather than guessed at).
+function drawVoice(voice) {
+  voiceMarkers = [];
+  for (const v of voice) {
+    if (v.lat == null) continue;
+    const [x, y] = project(v.lat, v.lon);
+    ctx.strokeStyle = '#e0c36a';
+    ctx.fillStyle = '#e0c36a';
+    ctx.lineWidth = 1.5;
+    if (v.position_source === 'grid') {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6); ctx.lineTo(x + 6, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 6, y);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    voiceMarkers.push({ x, y, entry: v });
+  }
+}
+
+function showVoicePanel(entry) {
+  const panel = document.getElementById('voice-panel');
+  const who = entry.callsign || entry.mumble_user;
+  panel.innerHTML = `<span class="close" onclick="document.getElementById('voice-panel').style.display='none'">✕</span>` +
+    `<b>${who}</b> · ${entry.channel} · ${entry.start}<br>${escapeHTML(entry.text)}` +
+    `<div class="evidence">${entry.evidence_id}</div>`;
+  panel.style.display = 'block';
+}
+
+function escapeHTML(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+canvas.addEventListener('click', (ev) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+  let nearest = null, nearestDist = 12; // px hit-test radius
+  for (const m of voiceMarkers) {
+    const d = Math.hypot(m.x - x, m.y - y);
+    if (d < nearestDist) { nearest = m; nearestDist = d; }
+  }
+  if (nearest) showVoicePanel(nearest.entry);
+});
+
 async function tick() {
   try {
-    const [tracksRes, statusRes] = await Promise.all([
-      fetch('/v1/tracks'), fetch('/v1/status'),
+    const [tracksRes, statusRes, voiceRes] = await Promise.all([
+      fetch('/v1/tracks'), fetch('/v1/status'), fetch('/v1/voice'),
     ]);
     const tracks = await tracksRes.json();
     const status = await statusRes.json();
-    fitBounds(tracks || []);
+    const voice = (await voiceRes.json()) || [];
+    fitBounds(tracks || [], voice);
     drawGrid();
     drawTracks(tracks || []);
+    drawVoice(voice);
     renderStatus(status);
   } catch (e) {
     document.getElementById('status').textContent = 'braind unreachable: ' + e;
@@ -104,6 +162,10 @@ function renderStatus(s) {
   door('TAK stream', s.tak_stream);
   door('TAK mesh', s.tak_multicast);
   door('Kafka', s.kafka);
+  for (const [channel, m] of Object.entries(s.mumble || {})) {
+    const cls = m.connected ? 'ok' : 'bad';
+    parts.push(`<span class="${cls}">Mumble/${channel}: ${m.connected ? 'connected' : 'down'} · in ${m.events_in} · rejected ${m.rejected} · audio-sent ${m.audio_bytes_sent}B</span>`);
+  }
   document.getElementById('status').innerHTML = parts.join('') || 'no doors configured';
 }
 
