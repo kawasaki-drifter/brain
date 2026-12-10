@@ -15,7 +15,10 @@ Read `docs/00-PRODUCT.md` (the constitution: it outranks any brief), `docs/01-AR
 3. **brain publishes nothing over any wire.** No CoT, chat or SA to a TAK server or mesh; nothing produced to
    Kafka; no Mumble transmit. A design that needs to send is wrong.
 4. **Never `git push`. Never touch `/Applications`. No `sudo`. No `launchctl`. No `ollama pull`.**
-5. **Synthetic data only.** No real callsigns, places or footage are fetched from the internet.
+5. **Synthetic, or openly licensed real data that is credited and kept outside the repo** (ruled
+   2026-12-10). Real footage/datasets are allowed only when openly licensed, cited in
+   `docs/DATA-SOURCES.md`, and stored under `~/.brain/datasets/` — never committed. No real callsigns
+   or places otherwise; no footage fetched without a clear licence and credit.
 6. **Licences.** No GPL/AGPL code linked into brain. OpenTAKServer may run as a separate process in a
    container for tests. New Go dependencies are vendored (`go mod vendor`) and recorded in the phase report.
 7. **Commits.** Small, on the phase branch, with a clear message ending:
