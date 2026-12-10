@@ -59,6 +59,7 @@ Observations are append-only. A correction is a new observation that names the o
 | `klv` | `stream_id`, `pts`, MISB ST 0601 decoded fields: platform lat/lon/alt/heading/pitch/roll, sensor angles, frame centre, four corners | wire |
 | `detection` | `stream_id`, `frame`, `pts`, `label`, `box[x,y,w,h]`, `track_id`, `geo{lat,lon,err_m}` when KLV allowed projection | model (`detect`) |
 | `sensor` | `sensor_id`, `reading`, `units`, `quality` | wire |
+| `insight` | `kind`, `class`, `text`, `cited_evidence_ids[]`, `t_window_start/end`, `join{distance_m,time_gap_s}` when cross-lane, `rule_id` when a rule, `model_name`/`weights_digest`/`keyframe_evidence_id` when a VLM description (phase 5, §4.1.2) | `rule` or `model` (`internal/fuse`) |
 
 A speaker-to-callsign binding (Mumble user → ATAK callsign → CoT UID) is itself an observation in lane `cot`
 with `producer.kind = rule` and the operator's mapping as its source, so a transcript's speaker is cited, not
@@ -78,6 +79,21 @@ assumed.
 | `track` | `<stream_id>/<track_id>#<f_first>-<f_last>` | `ev:track:uav1/17#2210-2390` | the detections of one tracked object |
 | `sensor` | `<sensor_id>@<t_source>` | `ev:sensor:seismic-03@2026-12-08T14:01:58Z` | the reading |
 | `rule` | `<rule_id>@<t_receipt>` | `ev:rule:area-entry/BRIDGE@2026-12-08T14:04:31Z` | the firing and its inputs |
+| `fused` | `<join key>@<t_receipt>` | `ev:fused:bravo2-contact@2026-12-10T06:04:30.000Z` | a cross-lane join (internal/fuse): the fused claim and every observation it cites |
+| `vlm` | `<keyframe evidence id>/<model name>@<t_receipt>` | `ev:vlm:ev:track:au-air-1/7#0-0/qwen2.5vl:7b@2026-12-10T06:04:31Z` | a VLM keyframe description |
+
+### 4.1.2 Lane `insight` (phase 5)
+
+Part B of the phase-5 brief adds a fifth lane, `insight`, to §2's table: a claim `internal/fuse`
+derives from observations already in the store, never a door's own wire input (`producer.kind` is
+always `rule` or `model`, `door` is always `fuse`). Its payload (`obs.InsightPayload`) carries
+`kind` (`fused_contact`, `new_contact`, `area_entry`, `casevac`, `net_silent`, `feed_stale`,
+`keyframe_description`), `class` (`measured`/`inferred`/`computed`/`ungrounded` — a fused claim is
+always `computed`, a VLM description always `inferred`, never promoted), `text`, every evidence ID
+it cites, its own declared time window, and — only when it crosses lanes — a `join` naming the
+computed distance (metres) and time gap (seconds). §4.3 governs every insight exactly as it
+governs any other claim; `internal/fuse.EvidenceCheck` is this phase's first real implementation
+of that section (G-EV-1/G-EV-2, named in §5 since phase 2 but unimplemented until now).
 
 ### 4.1.1 Track evidence ID stability (phase-4 round 2)
 

@@ -43,6 +43,8 @@ func ValidatePayload(lane Lane, raw json.RawMessage) error {
 		return validateKLVPayload(raw)
 	case LaneDetection:
 		return validateDetectionPayload(raw)
+	case LaneInsight:
+		return validateInsightPayload(raw)
 	case LaneVoice, LaneSensor, LaneTranscript:
 		if !json.Valid(raw) {
 			return fmt.Errorf("%w: %s: invalid JSON", ErrSchema, lane)
@@ -71,6 +73,36 @@ func validateKLVPayload(raw json.RawMessage) error {
 	}
 	if p.StreamID == "" {
 		return fmt.Errorf("%w: klv: missing stream_id", ErrSchema)
+	}
+	return nil
+}
+
+// validInsightKinds and validInsightClasses are the closed sets InsightPayload.Kind/Class must
+// be one of — a schema rejection here is the first line of defense against a malformed insight,
+// before internal/fuse.EvidenceCheck's deeper §4.3 checks ever run.
+var validInsightKinds = map[InsightKind]bool{
+	InsightFusedContact: true, InsightNewContact: true, InsightAreaEntry: true,
+	InsightCASEVAC: true, InsightNetSilent: true, InsightFeedStale: true,
+	InsightKeyframeDescription: true,
+}
+var validInsightClasses = map[Class]bool{ClassMeasured: true, ClassInferred: true, ClassComputed: true, ClassUngrounded: true}
+
+func validateInsightPayload(raw json.RawMessage) error {
+	var p InsightPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return fmt.Errorf("%w: insight: invalid JSON: %v", ErrSchema, err)
+	}
+	if !validInsightKinds[p.Kind] {
+		return fmt.Errorf("%w: insight: unknown kind %q", ErrSchema, p.Kind)
+	}
+	if !validInsightClasses[p.Class] {
+		return fmt.Errorf("%w: insight: unknown class %q", ErrSchema, p.Class)
+	}
+	if p.Text == "" {
+		return fmt.Errorf("%w: insight: missing text", ErrSchema)
+	}
+	if len(p.CitedEvidenceIDs) == 0 {
+		return fmt.Errorf("%w: insight: cites no evidence (design doc §1: every claim cites one or more evidence IDs)", ErrSchema)
 	}
 	return nil
 }

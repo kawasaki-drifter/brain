@@ -21,6 +21,11 @@ const (
 	LaneSensor     Lane = "sensor"
 	LaneDetection  Lane = "detection"
 	LaneTranscript Lane = "transcript"
+	// LaneInsight is phase 5's fifth extension to the design doc's §2 lane table (after
+	// DoorMumble/DoorVideo below): a claim internal/fuse derives from observations already in the
+	// store — a fused cross-lane contact, a rule firing, or a VLM keyframe description. It is never
+	// a door's own wire input; see DoorFuse.
+	LaneInsight Lane = "insight"
 )
 
 // Door is "tak" or "kafka" (§2). Recorded, never used in the evidence ID (§4.2).
@@ -41,6 +46,10 @@ const (
 	// sidecar. Extended the same way DoorMumble was — the design doc's §2 table predates the
 	// video lane too.
 	DoorVideo Door = "video"
+	// DoorFuse marks an observation whose source is internal/fuse itself, not a wire — a fused
+	// claim, a rule firing or a VLM keyframe description, all derived from observations already in
+	// the store (phase-5 brief, Part B). Mirrors DoorConfig's "not either wire" reasoning.
+	DoorFuse Door = "fuse"
 )
 
 // Source describes where an observation physically came from (§2).
