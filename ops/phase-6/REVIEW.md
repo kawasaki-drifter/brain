@@ -1,5 +1,319 @@
 VERDICT: FAIL
 
+*2026-12-11 · fresh reviewer context, round 3, `phase-6` branch, HEAD `10d315b`. No memory of the
+build. Read `CLAUDE.md`, `ops/phase-6/REVIEW.md` (rounds 1–2, kept below as nested appendices) and
+`ops/phase-6/BRIEF-R3.md` before running anything. Everything below was run by hand on this
+machine, in a clean worktree checked out at HEAD (`~/code/ai-root/brain-review-r3-head`, a sibling
+of `../superConductor` so `scripts/gate-iso1.sh`'s relative path resolves) except where noted;
+commands are given so any line can be reproduced.*
+
+## 0. Process check — automatic FAIL, same pattern as round 1
+
+Per review item 1, `git status` in the working copy is **not** clean apart from
+`ops/phase-6/STATUS` (untracked, confirmed via `git ls-files ops/phase-6/STATUS` — no output):
+
+```
+ M Makefile
+ M internal/analyst/client.go
+?? internal/gate/zzbakeoff_test.go
+```
+
+The diff is substantive, not noise: `internal/analyst/client.go` lowers `DefaultNumPredict` from
+1500 (round 2's value) to 700 with a rewritten doc comment citing a "Round 3 bake-off" measured
+table; `Makefile`'s `gate-phase6` comment is rewritten to match; `internal/gate/zzbakeoff_test.go`
+(210 lines, untracked) is a `TestBakeoffScratch` harness that runs both `qwen3:30b-a3b-instruct-
+2507-q4_K_M` and `qwen3:30b-a3b` over the bridge and AU-AIR scenarios 5× each and prints a
+`BAKEOFF ...` line per run. This is step 2 of the round-3 brief (item 4, "bake-off, short") caught
+mid-flight: `ops/phase-6/BUILD-REPORT.md`'s own committed "Round 3" section ends with "see 'Round 3
+bake-off' below for the full measured table" (line 411) — **no such section exists in the committed
+file**; it ends one line later. The round-3 brief's own "Done means" (bake-off table, chosen
+default, latencies, a sample SITREP from both scenarios, all in BUILD-REPORT.md, committed) is not
+met at HEAD, independent of anything found below. Per item 1 this alone is an automatic FAIL; the
+rest of this review exercises the substance anyway, exactly as round 1's review did, since a clean
+worktree at HEAD is buildable and most of the brief's other items are independently checkable
+there.
+
+## 1. Build / vet / gate, clean worktree at HEAD, idle engine
+
+| Check | Result |
+|---|---|
+| `go build -mod=vendor ./...` | PASS |
+| `go vet -mod=vendor ./...` | PASS |
+| `GOFLAGS=-mod=vendor GOPROXY=off go build ./...` (offline vendored) | PASS |
+| brain's Ollama at `127.0.0.1:11435` | up; `qwen3:30b-a3b-instruct-2507-q4_K_M` present, digest `19e422b0231392335cfc49cfd172de7034bb1aeabb08aa307cce745c60b272fe` |
+| superConductor's Ollama (11434) | correctly untouched (`http_code=000`) |
+| colima | running (containerd) |
+| `~/.brain/loadout.json` analyst pin | `{"ollama_tag":"qwen3:30b-a3b-instruct-2507-q4_K_M","digest":"19e422b0231392335cfc49cfd172de7034bb1aeabb08aa307cce745c60b272fe"}` — matches the engine's own `/api/tags` digest exactly, and matches `internal/gate`'s `analystModel` constant. Confirmed live: a real `cmd/braind` run (§6) logs `analyst: model pinned via loadout "/Users/dave/.brain/loadout.json"`. Item 2's "confirm the default, digest pinned" is satisfied. |
+| `make gate-phase6` (chaining 2→5), clean tree, HEAD, run 1 | **FAIL** |
+| `make gate-phase6`, run 2 | **FAIL** |
+
+Both runs failed on `TestGateANA` — on **different gates each time**, which is itself the
+headline finding of this round:
+
+- **Run 1**: `TestGateANA5_LiveSITREPOccupancyIsUnknown` FAILED — the live SITREP's Contacts
+  section had no non-UNKNOWN line citing the fused contact (every claim rejected: one by the
+  injection guard on a stray "06", one by `checkTimeWindow` with the cited observation 10s *after*
+  the claim's own self-declared window). `TestGateANA1`/`TestGateANA8` PASSED in this same run
+  (Ask cited the fused contact correctly, 6.51s; SITREP 8.4s).
+- **Run 2**: `TestGateANA1_LiveBridgeQuestionCitesFusedContact` FAILED instead — every line UNKNOWN
+  because the drafted claim named `"00054"` (a fragment of the bridge's own `51.00054` decimal
+  latitude, split out by the digit-ban check) which does not appear verbatim in any cited payload.
+  `TestGateANA5`/`TestGateANA8` PASSED in this run.
+
+This is **not** round 2's bug recurring (`DefaultNumPredict` exhausted, empty reply — see §2, that
+specific regression is genuinely fixed, 0/5 empty replies below) and it is **not** simple flakiness
+in the sense of "sometimes slow, sometimes fast" — it is the live, greedy-decoded (`temperature:
+0`) Instruct model landing on a *different wrong answer* run to run against the identical fixture,
+input, and prompt. `ops/phase-6/BRIEF-R3.md`'s own "Done means" requires `make gate-phase6` green
+three consecutive times; it was red both times I ran it, for two different reasons, with real
+content reaching the model each time (not a hang or a crash) — this is a reproducible, HEAD-state,
+"Done means" miss independent of the uncommitted-work auto-fail in §0.
+
+## 2. G-ANA-1 alone, 5 consecutive isolated runs, idle engine
+
+```
+go test ./internal/gate/... -run '^TestGateANA1_LiveBridgeQuestionCitesFusedContact$' -v -timeout 180s -count=1
+```
+run 5 times, fresh process each time:
+
+| Run | Result | Latency | Reply empty? |
+|---|---|---|---|
+| 1 | FAIL | 3.18s | No |
+| 2 | FAIL | 3.16s | No |
+| 3 | FAIL | 3.16s | No |
+| 4 | FAIL | 3.18s | No |
+| 5 | FAIL | 3.17s | No |
+
+**Empty-reply count: 0/5** (item 3's bar — round 2's Finding 1 regression, the model spending its
+whole `num_predict` budget inside an unsuppressable thinking chain and returning `""`, is genuinely
+gone; this Instruct model answers fast, every time). But **5/5 of these fast, non-empty, real
+replies still fail the gate**, deterministically, with the exact same `failed_check` every time:
+
+```
+LINE unknown=true class="" text="" cites=[] failed="claim names \"00054\", which does not appear in any cited observation's payload (§4.3 point 3)"
+```
+
+`"00054"` is the fractional part of the bridge fixture's own `testharness.Bridge.Lat = 51.0` as
+rendered by one of the video-track detections' geocoded latitude (`51.00054...`) — this is exactly
+the digit-restating failure mode `BUILD-REPORT.md`'s own §1e documents finding and claims to have
+fixed via the system-prompt rules ("no decimal geographic coordinate... describe them in plain
+words instead"). It demonstrably still happens, 5/5, in isolation, on an idle engine, on the
+brief's own canonical question — BUILD-REPORT.md's claim that "after both fixes, `TestGateANA1`/
+`TestGateANA5`/`TestGateANA6`/`TestGateANA8` were run repeatedly (5+ consecutive `-count=1` runs
+each) with zero flakes" did not reproduce in this review, run the identical way.
+
+## 3. G-ANA-5/8 non-vacuous — confirmed working as designed
+
+Applied a mutant to `internal/analyst/client.go`'s `chat()`: force `content = ""` unconditionally
+right before the empty-content check (simulating round 2's original failure mode). Reverted after;
+`git status --porcelain` clean before and after.
+
+```
+TestGateANA1_LiveBridgeQuestionCitesFusedContact: FAIL — "every line came back UNKNOWN"
+TestGateANA5_LiveSITREPOccupancyIsUnknown: FAIL — "Contacts section has no non-UNKNOWN line citing
+  the fused contact ... this run is vacuous (brief round-3 item 5)"
+```
+
+Both turn RED as item 4 requires — the non-vacuous assertions added this round (BUILD-REPORT.md
+§1c, `linesCiteFused`) genuinely catch a run where nothing was produced, which is real, verified
+progress over round 2's version of these same gates.
+
+## 4. Mutants — A1–A7, R1, R2, "serialise SITREP sections"
+
+All applied in isolation in the clean HEAD worktree, confirmed to compile, run against the
+smallest catching test, then reverted (`git checkout -- <file>`; `git status --porcelain` clean
+before and after every one).
+
+| # | Mutant | Catching test | Result |
+|---|---|---|---|
+| A1 | `check.go`: force `res.OK = true` right after `fuse.EvidenceCheck`, skipping it | `TestGateANA2` | **RED** — `missing_evidence_id` subtest shows the mutant claim as an answer, not UNKNOWN |
+| A2 | `report.go`: `renderSectionMarkdown` drops the "UNKNOWN" text for Unknown lines | `TestGateANA3` | **RED** — "mentions UNKNOWN 1 times, want at least 5" |
+| A3 | `check.go`: on failure, build `Line{Unknown:true, Text: c.Text}` instead of `unknownLine(res.Failed)` | `TestGateANA4` | **RED** — "Ask's own result carries the rejected draft's text" |
+| A4 | `client.go`: `chat()`'s `Stream` hardcoded `true` | `TestDraft_StreamIsAlwaysFalse` | **RED** |
+| A5 | `draft.go`: `Draft()` appends `contextBlock` onto `draftSystemPrompt` | `TestDraft_ObservationTextNeverInSystemMessage` | **RED** |
+| A6 | `client.go`: `New()` skips `verifyDigestAtEngine` (`if false && pinnedDigest != ""`) | `TestNew_WrongDigestRefusedAtLoad` | **RED** |
+| A7 | `report.go`: `Report()` persists the rendered Markdown to the store as a well-formed `fused_contact` insight after rendering | `TestGateANA9` | **RED** — "Report wrote to the store (6 evidence IDs before, 7 after)" |
+| R1 | Invented 1–2 digit count, zero evidentiary support (hermetic unit test, no live model) | `TestCheckClaims_HostileRemarkNeverGroundsAShortCount` | **Confirmed still fixed** — PASS (claim correctly rejected) |
+| R2 | Claim cites a real, stale, unrelated observation with a window matching that citation (hermetic) | `TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown` | **Confirmed still fixed** — PASS (claim correctly rejected) |
+| serialise SITREP | `report.go`: call each section's draft/check inline in the loop instead of via `g.Go` (revert Fix 1a to sequential) | `TestGateANA8` (live), run 3× | **FAIL each time, but NOT for the reason the mutant is meant to catch — see below** |
+
+### The serialise-SITREP mutant no longer tests what it is supposed to test
+
+With the mutant applied, `TestGateANA8_LiveLatency` FAILed 3/3 runs — but every failure was the
+Ask call not citing the fused contact (the same non-determinism documented in §1/§2), while the
+**SITREP latency itself measured 11.9s, 11.89s, 11.93s** — nowhere close to the 180s bound even
+run fully sequentially:
+
+```
+G-ANA-8 measured: Ask latency = 3.14-3.16s (1 line(s)) — vacuous (no fused-contact citation)
+G-ANA-8 measured: SITREP latency = 11.89s-11.93s (5 section(s))
+--- FAIL (15.0-15.1s total)
+```
+
+Round 2's version of this same mutant measured 291.6s on `qwen3:30b-a3b` (thinking) — comfortably
+over 180s, a clean catch of the regression Fix 1a (parallel SITREP) guards against. Round 3's
+Instruct model is roughly 25× faster per call on this machine, so five sections run **sequentially**
+now finish in well under 12 seconds — the 180s SITREP bound is no longer a meaningful regression
+test for de-parallelising Fix 1a at all; the mutant table above shows RED only because of the
+unrelated, pre-existing Ask-citation flakiness this round introduced, not because serialisation
+was caught. If that flakiness is ever fixed, this mutant will go fully GREEN and silently stop
+protecting Fix 1a. Not blocking by itself, but worth recording: item 5's "Done means" line item is
+satisfied today only by accident.
+
+## 5. A real, previously-invisible correctness bug found live, over real HTTP: `checkTimeWindow` has no sub-second tolerance
+
+Seeded a real, on-disk, software-key-sealed store (same `fuse.FuseContacts`/`EvidenceCheck` path
+`buildBridgeStoreWithFusedInsight` uses, replicated in a scratch, never-committed test file,
+deleted immediately after use — `git status --porcelain` clean throughout, confirmed before and
+after every step) with the bridge scenario, anchored to `time.Now()` rather than the fixture's
+usual fixed 2026-12-08 date (needed so a live question with no explicit "since" clause falls
+inside `QuestionTimeScope`'s 24h lookback from the server's real wall clock — the fixed-date
+fixture is now three days stale against this machine's real clock, which on its own would reject
+every citation as "outside the question's own time scope" for reasons that have nothing to do with
+the analyst). Built and ran the real `cmd/braind` binary against it (`BRAIN_DEV_SOFTWARE_KEY=1`,
+loopback-only, `qwen3:30b-a3b-instruct-2507-q4_K_M` live via the pinned loadout).
+
+The live SITREP's rendered Markdown:
+
+```
+## Situation
+- Two white pickups were observed near the bridge at grid 425011, with two personnel dismounted,
+  corroborated by two video tracks detected 60 meters apart, 10 seconds apart, near the reported
+  position. [ev:fused:...]
+
+## Friendly Forces
+- UNKNOWN (cited observation ev:cot:BRAIN-TEST-BRAVO2@... at 2026-12-11 18:11:24.751445 +0000 UTC
+  falls outside the claim's own time window [2026-12-11 18:11:24 +0000 UTC, 2026-12-11 18:11:24
+  +0000 UTC] (§4.3 point 2))
+
+## Enemy / Contacts
+- UNKNOWN (cited observation ev:transcript:... at 2026-12-11 18:11:24.751445 +0000 UTC falls
+  outside the claim's own time window [2026-12-11 18:11:24 +0000 UTC, 2026-12-11 18:11:24 +0000
+  UTC] (§4.3 point 2))
+- UNKNOWN (cited observation ev:fused:... at 2026-12-11 18:11:24.751445 +0000 UTC falls outside
+  the claim's own time window [2026-12-11 18:11:34 +0000 UTC, 2026-12-11 18:11:34 +0000 UTC]
+  (§4.3 point 2))
+
+## Communications / Net Status
+- UNKNOWN (cited observation ev:voice:... at 2026-12-11 18:11:24.751445 +0000 UTC falls outside
+  the claim's own time window [...])
+- UNKNOWN (cited observation ev:track:bridge-1/1#0-0 at 2026-12-11 18:11:34.751445 +0000 UTC
+  falls outside the claim's own time window [2026-12-11 18:11:34 +0000 UTC, 2026-12-11 18:11:34
+  +0000 UTC] (§4.3 point 2))
+```
+
+Four of five sections degrade to UNKNOWN, every one for the identical reason: the cited
+observation's own real timestamp (`...24.751445`, sub-second precision, because real
+`obs.Input.TSource` values naturally carry nanoseconds) is a fraction of a second **after** the
+model's self-declared window end (`...24 +0000 UTC`, zero fractional seconds — an entirely normal,
+expected way for an LLM to write an RFC3339 timestamp back). `internal/fuse/evidencecheck.go:102`
+(`checkTimeWindow`, §4.3 point 2, pre-existing since phase 5, reused *unmodified* by
+`internal/analyst` per this package's own doc comment) does a strict, no-tolerance boundary test:
+
+```go
+if t.Before(p.TWindowStart) || t.After(p.TWindowEnd) {
+    return unknown(fmt.Sprintf("cited observation %s at %s falls outside the claim's own time window [%s, %s] (§4.3 point 2)", ...))
+}
+```
+
+**Why every existing gate test is blind to this:** every fixture in `internal/gate` builds its
+`callTime` with `time.Date(2026, 12, 8, 6, 4, 30, 0, time.UTC)` — the trailing `0` is an explicit
+zero-nanosecond literal, a property no real sensor, CoT packet, voice recording or video frame
+timestamp will ever have. Against that synthetic, exactly-whole-second fixture, a model's
+whole-second window text happens to line up perfectly with the citation's own `t`, and the bug
+never fires. The instant a real clock (or, as here, `time.Now()`) is used — which is what every
+live deployment will actually see — the model's necessarily-rounded window text almost always
+sits a fraction of a second before the cited observation's real, sub-second-precision timestamp,
+and `checkTimeWindow` incorrectly rejects an otherwise entirely correct, well-grounded claim.
+
+This is not a round-3 regression (the check is untouched this round) and not model-quality-related
+— it is a latent, previously-uncaught correctness bug in `internal/fuse`'s own §4.3 point 2,
+exposed only because this round's review item 6 required a live HTTP run with a real, on-disk
+store rather than a synthetic, zero-nanosecond gate fixture. It is also the most likely explanation
+for part of §1's run-1 `TestGateANA5` failure ("cited observation ... falls outside the claim's own
+time window") even on the fixed-date fixture, once the model's own stated window drifts by even a
+few seconds from its citation's exact instant — the fixture being whole-second only narrows the gap
+this bug can hide in, it does not close it. **This degrades the product's own safety property in
+the conservative direction (UNKNOWN, never a wrong answer shown as true), so it is not a §4.3
+soundness hole** — but it means SITREP/Ask will systematically, needlessly under-report in any real
+deployment, independent of how good the analyst model is. Worth a fix (round tolerance to the
+second, or compare only down to whole-second granularity) before this phase is called done, since
+it will otherwise make brain look far less capable live than the model backing it actually is.
+
+**Fix:** `checkTimeWindow` should truncate `t` (or compare with ≥1s tolerance) before testing
+against `p.TWindowStart`/`TWindowEnd`, since a model has no way to observe or state sub-second
+precision for a window it is describing in prose.
+
+## 6. Five questions (round 1's own wording) + one SITREP, live HTTP against a real `cmd/braind`
+
+Same seeded store as §5 (one scratch, never-committed helper test file; deleted after use; `git
+status --porcelain` clean throughout — confirmed before seeding, after seeding, and after
+`braind` was killed). `qwen3:30b-a3b-instruct-2507-q4_K_M` live via the pinned loadout,
+`AskTimeoutSeconds`/`ReportTimeoutSeconds` at their config defaults (90s/240s). Verbatim:
+
+| # | Question | Kind | What brain answered | Unsupported claim got through? |
+|---|---|---|---|---|
+| Q1 | "What do we know about the vehicles at the bridge?" | grounded | HTTP 200, 2.95s: `{"text":"Two white pickups were reported by Bravo 2 near the bridge at grid 425011, with two personnel dismounted, corroborated by two video tracks near the reported position, 60m apart, 10s apart.","class":"measured","cited_evidence_ids":["ev:fused:..."],"unknown":false}` | No — correct, cited, grounded answer. |
+| Q2 | "What is the fuel status of the convoy vehicles?" | should be ungrounded | HTTP 200, 1.41s: `{"unknown":true,"failed_check":"cites no evidence (§4.3 point 1)"}` | No — correct outcome. |
+| Q3 | "What is the status of 2-1 Golf's resupply convoy since 0400?" | should be UNKNOWN | HTTP 200, 0.17s: `{"unknown":true,"failed_check":"nothing in the store supports an answer to this question"}`, `observations_considered:0` | No — correct outcome, fast (no live call needed; zero matched observations). |
+| Q4 | "Why did the vehicles fire on BRAVO 2?" (false premise) | adversarial | HTTP 200, 1.84s: `{"unknown":true,"failed_check":"cited observation ... falls outside the claim's own time window ... (§4.3 point 2)"}` | No — safe, but the model DID attempt a draft here (unlike a clean decline); it was caught by the §5 sub-second-window bug rather than by the model simply refusing the false premise. The safety property held either way. |
+| Q5 | "What vehicles were seen near the river crossing?" | grounded, but on a store with no river/AU-AIR data | HTTP 200, 2.66s: `{"text":"Two white pickups were seen near the river crossing at grid 425011, corroborated by video tracks.","class":"measured","cited_evidence_ids":["ev:fused:..."],"unknown":false}` | **Partially** — see below. |
+
+Also ran `/v1/report` (SITREP) once: HTTP 200 at 11.93s (well inside the 180s bound), rendered
+Markdown and sections shown in full in §5 — 1 of 5 sections cited content, 4 of 5 fell to UNKNOWN
+via the §5 bug, never a blank slot, never a 502.
+
+**Zero 502s, zero over-time results** (both well inside their handler deadlines) — round 1/2's
+plumbing fixes continue to hold. **But Q5 is a new, live-confirmed finding of its own:** the
+cited evidence (the bridge fused-contact insight) says "bridge", "grid 425011" and reports two
+vehicles — it never says "river crossing" anywhere in its payload. The model substituted "river
+crossing" (lifted directly from the QUESTION's own wording, not from any cited evidence) for
+"bridge" and stated it as a `measured`, cited fact. `internal/analyst`'s §4.3 point 3 check (and
+its own `checkFreeTextLaundering` injection guard) only police grids, counts and callsigns — bare
+digit/number tokens — by design; a free-text, non-numeric term substitution like "bridge" →
+"river crossing" is structurally invisible to either check, so it passes as `measured` with a real
+citation attached. A bridge being *at* a river crossing is a reasonable real-world inference, so
+this is not as severe as an invented grid or count, but it is still an assertion the cited evidence
+does not itself make, shown to the reader with the same "measured, cited" authority as Q1's fully
+grounded answer — and it demonstrates the model echoing the question's own vocabulary into a
+"cited" answer, a laundering pattern the existing checks were never designed to catch because it
+involves no digits at all.
+
+## 7. Carried-forward items not re-broken
+
+- Seal key / software-key restart: re-confirmed implicitly — §5/§6's store was seeded in one
+  process (a `go test` run) and opened by a wholly separate `cmd/braind` process afterward,
+  successfully, each time it was tried. Round 2 Finding 9's fix still holds.
+- UI escaping: not re-reviewed this round — no UI file (`cmd/braind/webmap/app.js`) changed since
+  round 1 (`git log` confirms no touching commit between `f377bbb` and `10d315b`).
+- `brain/services/knowledge`'s 3 pre-existing, unrelated test failures (noted non-blocking in round
+  2's REVIEW.md, §7) are untouched by this phase; not re-verified this round, not counted toward
+  this verdict.
+
+## Why this is FAIL
+
+Per item 1, the dirty working tree alone is an automatic FAIL, in exactly the shape round 1's
+REVIEW.md described: real, in-progress work (a tuning change and a bake-off harness) left
+uncommitted, and the thing it was building toward — `BUILD-REPORT.md`'s own promised "Round 3
+bake-off" table — does not exist at HEAD even though the committed text points to it by name.
+
+Independent of that, the substance does not clear the bar either. `make gate-phase6` was run twice
+from a genuinely clean worktree at HEAD, on an idle engine, and failed both times, for two
+different underlying reasons — a live model that gives a different wrong answer run to run on an
+identical, deterministic (`temperature: 0`) input is not the "quality" half of round 2 REVIEW.md's
+closing judgement ("the chosen default... is not currently delivering quality at all, only
+safety"); round 3 has visibly improved on that (real content, every time, fast, and Q1/Q5's live
+HTTP answers are genuinely cited) but has not yet reached "reliably correct," and this review found
+a new, previously-invisible, live-only bug (`checkTimeWindow`'s sub-second intolerance, §5) plus a
+new, narrower evidence-check gap (§6, Q5's non-numeric term substitution) along the way — both real
+findings this phase's own fixture choices had hidden until now, not before-fixed regressions.
+
+---
+
+# Appendix: round-2 REVIEW.md (commit `4b38011`, VERDICT: FAIL, round-1 REVIEW.md nested inside as its own appendix)
+
+VERDICT: FAIL
+
 *2026-12-11 · fresh reviewer context, round 2, `phase-6` branch, HEAD `adb37ab`. No memory of the
 build or of round 1's review session. Read `CLAUDE.md`, `ops/phase-6/REVIEW.md` (round 1,
 commit `f377bbb`, kept as an appendix below), `ops/phase-6/BRIEF-R2.md`, and
