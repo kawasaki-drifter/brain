@@ -116,6 +116,41 @@ func TestCheckClaims_MutantsBecomeUnknown(t *testing.T) {
 	}
 }
 
+// TestCheckClaims_FailedClaimNeverLeaksItsRawText is G-ANA-4 / the reviewer's own named mutant
+// A3 ("/v1/ask returns the raw draft when the check fails"): an UNKNOWN line must carry NOTHING
+// of the model's rejected draft text, only the fact that it failed and which check named it.
+func TestCheckClaims_FailedClaimNeverLeaksItsRawText(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	const secret = "this exact sentence must never reach the API"
+	claims := []DraftClaim{{Text: secret, CitedEvidenceIDs: []string{"ev:cot:DOES-NOT-EXIST@2026-01-01T00:00:00.000Z"}}}
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || !lines[0].Unknown {
+		t.Fatalf("expected one UNKNOWN line, got %+v", lines)
+	}
+	if lines[0].Text != "" {
+		t.Fatalf("UNKNOWN line leaked the rejected draft's raw text: %q", lines[0].Text)
+	}
+	raw, _ := json.Marshal(lines[0])
+	if bytesContains(raw, secret) {
+		t.Fatalf("UNKNOWN line's JSON encoding contains the rejected draft's raw text: %s", raw)
+	}
+}
+
+func bytesContains(b []byte, s string) bool {
+	return len(s) > 0 && len(b) >= len(s) && (func() bool {
+		for i := 0; i+len(s) <= len(b); i++ {
+			if string(b[i:i+len(s)]) == s {
+				return true
+			}
+		}
+		return false
+	})()
+}
+
 // TestCheckClaims_NeverDropsAUnknownLine is G-ANA-3's unit-level half: CheckClaims must return
 // exactly one Line per input claim, whether it passed or failed — never fewer.
 func TestCheckClaims_NeverDropsAUnknownLine(t *testing.T) {

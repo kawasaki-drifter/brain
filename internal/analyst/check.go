@@ -51,7 +51,12 @@ func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, cl
 			return nil, fmt.Errorf("analyst: evidence check: %w", err)
 		}
 		if !res.OK {
-			out = append(out, Line{Text: c.Text, Unknown: true, FailedCheck: res.Failed})
+			// G-ANA-4 / reviewer mutant A3 ("/v1/ask returns the raw draft when the check
+			// fails"): Text is DELIBERATELY omitted here. c.Text is the model's unchecked draft
+			// — the very thing that just failed §4.3 — and it must never reach the API or UI,
+			// not even labelled as a rejected attempt. Only the fact of the failure and which
+			// check named it may cross this boundary.
+			out = append(out, unknownLine(res.Failed))
 			continue
 		}
 		out = append(out, Line{
