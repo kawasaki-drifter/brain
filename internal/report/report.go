@@ -10,6 +10,7 @@ package report
 import (
 	"embed"
 	"fmt"
+	"maps"
 	"strings"
 	"text/template"
 	"time"
@@ -99,10 +100,8 @@ func Render(kind Kind, missionID string, now time.Time, filled map[string]string
 		return "", fmt.Errorf("report: parsing template %q: %w", path, err)
 	}
 
-	data := map[string]string{}
-	for k, v := range filled {
-		data[k] = v
-	}
+	data := make(map[string]string, len(filled)+2)
+	maps.Copy(data, filled)
 	data["MissionID"] = missionID
 	data["Now"] = now.UTC().Format(time.RFC3339)
 
