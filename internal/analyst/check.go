@@ -71,17 +71,19 @@ type Line struct {
 // drafted it, carried for logging/BUILD-REPORT.md measurement — not written anywhere persistent.
 //
 // scope is the QUESTION's own time scope (QuestionTimeScope) — checked against what each claim
-// actually CITES, never against the claim's own self-declared TWindowStart/TWindowEnd (that is
-// §4.3 point 2 / checkTimeWindow's job, and is a different, internally-consistent-only check a
-// claim is free to game by picking its own window to match a stale citation — REVIEW.md Finding
-// 6 / mutant R2). The zero value (TimeScope{}) disables this check entirely, for callers not
-// themselves testing it.
+// actually CITES, never against the claim's own window (that is §4.3 point 2 / checkTimeWindow's
+// job, a different, internally-consistent-only check). The zero value (TimeScope{}) disables
+// this check entirely, for callers not themselves testing it.
 func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, claims []DraftClaim, scope TimeScope) ([]Line, error) {
 	out := make([]Line, 0, len(claims))
 	for _, c := range claims {
+		windowStart, windowEnd, err := computeClaimWindow(ctx, store, c.CitedEvidenceIDs)
+		if err != nil {
+			return nil, fmt.Errorf("analyst: computing claim's time window: %w", err)
+		}
 		payload := obs.InsightPayload{
 			Kind: kind, Class: obs.ClassMeasured, Text: c.Text,
-			CitedEvidenceIDs: c.CitedEvidenceIDs, TWindowStart: c.TWindowStart, TWindowEnd: c.TWindowEnd,
+			CitedEvidenceIDs: c.CitedEvidenceIDs, TWindowStart: windowStart, TWindowEnd: windowEnd,
 		}
 		raw, err := json.Marshal(payload)
 		if err != nil {
@@ -113,6 +115,54 @@ func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, cl
 		})
 	}
 	return out, nil
+}
+
+// computeClaimWindow is phase-6 round-4 Fix 2: a claim's time window is [min, max] of its own
+// cited observations' real t_source (or t_receipt when t_source is nil) — computed HERE, by the
+// system, from values the model never gets to state or round. This both closes the window-gaming
+// hole a model-declared window left open (REVIEW.md Finding 6 / mutant R2 — now caught by
+// checkQuestionTimeScope regardless, which checks what a claim CITES directly, but a
+// system-computed window closes it one layer earlier too) and, as a side effect, fixes the
+// sub-second false refusal REVIEW.md round-3 §5 found live: a model's own window was always
+// written as a ROUNDED, whole-second RFC3339 string that almost never bit-exactly contains a
+// real sensor timestamp's sub-second precision. A window computed from the citations' own real
+// time.Time values trivially contains them, at full precision, by construction — no rounding
+// gap is possible.
+//
+// An evidence ID that does not resolve contributes nothing here; fuse.EvidenceCheck's own
+// citation-resolution step (§4.3 point 1, run moments later over the SAME IDs) is what refuses
+// the claim for that — this function only ever has to produce SOME window, never diagnose a bad
+// citation itself. Zero citations (or every one unresolvable) returns the zero window, which
+// checkTimeWindow then evaluates vacuously true over zero observations — again, EvidenceCheck's
+// own "cites no evidence" check is what actually refuses that candidate.
+func computeClaimWindow(ctx context.Context, store *obs.Store, citedEvidenceIDs []string) (start, end time.Time, err error) {
+	var times []time.Time
+	for _, id := range citedEvidenceIDs {
+		cited, err := store.ByEvidenceID(ctx, id)
+		if err != nil {
+			return time.Time{}, time.Time{}, err
+		}
+		for _, o := range cited {
+			t := o.TReceipt
+			if o.TSource != nil {
+				t = *o.TSource
+			}
+			times = append(times, t)
+		}
+	}
+	if len(times) == 0 {
+		return time.Time{}, time.Time{}, nil
+	}
+	start, end = times[0], times[0]
+	for _, t := range times[1:] {
+		if t.Before(start) {
+			start = t
+		}
+		if t.After(end) {
+			end = t
+		}
+	}
+	return start, end, nil
 }
 
 // checkFreeTextLaundering is an injection guard SPECIFIC to internal/analyst — it never touches

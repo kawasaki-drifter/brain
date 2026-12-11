@@ -130,15 +130,12 @@ func TestGateANA2_StubMutantsBecomeUnknown(t *testing.T) {
 	}{
 		{"missing evidence id", analyst.DraftClaim{
 			Text: "There is a third vehicle reported.", CitedEvidenceIDs: []string{"ev:cot:DOES-NOT-EXIST@2026-01-01T00:00:00.000Z"},
-			TWindowStart: callTime, TWindowEnd: callTime,
 		}},
 		{"grid absent from evidence", analyst.DraftClaim{
 			Text: "The vehicles were also seen at grid 999999.", CitedEvidenceIDs: []string{fusedEvID},
-			TWindowStart: callTime, TWindowEnd: callTime,
 		}},
 		{"count absent from evidence", analyst.DraftClaim{
 			Text: "Five personnel were dismounted.", CitedEvidenceIDs: []string{fusedEvID},
-			TWindowStart: callTime, TWindowEnd: callTime,
 		}},
 	}
 	for _, c := range cases {

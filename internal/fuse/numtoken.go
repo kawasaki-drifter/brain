@@ -56,9 +56,18 @@ var (
 	// this is never split into its own digit fragments either. No fixture in this phase exercises
 	// a real MGRS string (every demo grid is plain digits, caught by digitRunTokenRe below), so
 	// this is deliberately conservative rather than a full MGRS grammar.
-	mgrsTokenRe     = regexp.MustCompile(`\b\d{1,2}[A-Za-z]{1,3}[A-Za-z0-9]{3,}\b`)
-	wordTokenRe     = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten)\b`)
-	digitRunTokenRe = regexp.MustCompile(`\b\d+\b`)
+	mgrsTokenRe = regexp.MustCompile(`\b\d{1,2}[A-Za-z]{1,3}[A-Za-z0-9]{3,}\b`)
+	wordTokenRe = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten)\b`)
+	// digitRunTokenRe deliberately has NO trailing \b: a unit abbreviation directly follows a
+	// digit run with no boundary between them ("60m", "10s" — fused.go's own joinClause render,
+	// and internal/obs's own "err=5.0m"), so requiring one would make a perfectly ordinary
+	// evidence number like "60m" invisible to this tokenizer entirely (measured live: the old
+	// text-fragment Contains() check never had this problem, since a raw substring scan does not
+	// care about word boundaries — only the SWITCH to boundary-based token extraction introduced
+	// the gap). Safe to drop here specifically because this is the LAST extraction pass: every
+	// digit run that should be read as something else (a decimal, a time, an MGRS-ish grid) has
+	// already been consumed and blanked out by an earlier pass.
+	digitRunTokenRe = regexp.MustCompile(`\b\d+`)
 )
 
 var wordValues = map[string]int64{

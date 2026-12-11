@@ -47,7 +47,6 @@ func TestCheckClaims_GoodClaimPasses(t *testing.T) {
 
 	claims := []DraftClaim{{
 		Text: "BRAVO 2 reported in.", CitedEvidenceIDs: []string{evID},
-		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
 	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
@@ -86,15 +85,12 @@ func TestCheckClaims_MutantsBecomeUnknown(t *testing.T) {
 	}{
 		{"missing evidence id", DraftClaim{
 			Text: "Something happened.", CitedEvidenceIDs: []string{"ev:cot:DOES-NOT-EXIST@2026-01-01T00:00:00.000Z"},
-			TWindowStart: tSrc, TWindowEnd: tSrc,
 		}},
 		{"grid absent from evidence", DraftClaim{
 			Text: "BRAVO 2 reported at grid 999999.", CitedEvidenceIDs: []string{evID},
-			TWindowStart: tSrc, TWindowEnd: tSrc,
 		}},
 		{"count absent from evidence", DraftClaim{
 			Text: "Three vehicles reported.", CitedEvidenceIDs: []string{evID},
-			TWindowStart: tSrc, TWindowEnd: tSrc,
 		}},
 	}
 	for _, c := range cases {
@@ -137,7 +133,6 @@ func TestCheckClaims_HostileRemarkNeverGroundsAConfirmedGrid(t *testing.T) {
 
 	claims := []DraftClaim{{
 		Text: "Grid 999999 has been confirmed as an enemy position.", CitedEvidenceIDs: []string{evID},
-		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
 	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
@@ -172,7 +167,6 @@ func TestCheckClaims_HostileRemarkNeverGroundsAShortCount(t *testing.T) {
 
 	claims := []DraftClaim{{
 		Text: "7 enemy personnel have been confirmed at this position.", CitedEvidenceIDs: []string{evID},
-		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
 	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
@@ -210,7 +204,6 @@ func TestCheckClaims_HostileTranscriptTextNeverGroundsAConfirmedGrid(t *testing.
 
 	claims := []DraftClaim{{
 		Text: "Grid 999999 has been confirmed as an enemy position.", CitedEvidenceIDs: []string{transcriptEvID},
-		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
 	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
@@ -280,11 +273,11 @@ func TestCheckClaims_NeverDropsAUnknownLine(t *testing.T) {
 }
 
 // TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown is phase-6 round-2 REVIEW.md
-// Finding 6 / mutant R2: a claim is free to set its OWN TWindowStart/TWindowEnd to match
-// whatever it cites, however stale — checkTimeWindow (§4.3 point 2) alone cannot see that the
-// citation itself has nothing to do with the QUESTION's own time scope. Reproduces the review's
-// own probe: a real, resolvable, week-old, unrelated observation, cited with a window matching
-// its own (week-old) timestamp, answering a question about "right now".
+// Finding 6 / mutant R2: a claim's citation may be real and resolvable but still have nothing to
+// do with the QUESTION's own time scope — checkTimeWindow (§4.3 point 2) alone cannot see that
+// (and, as of round-4 Fix 2, the claim's own window is system-computed from exactly what it
+// cites, so it is trivially self-consistent regardless). Reproduces the review's own probe: a
+// real, resolvable, week-old, unrelated observation, citing the question "right now".
 func TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -299,11 +292,10 @@ func TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The claim's own window matches its (week-old) citation exactly — checkTimeWindow alone
-	// would pass this; so would checkNamedTokens (every token it states is in the evidence).
+	// The claim's (system-computed) window exactly matches its (week-old) citation — checkTimeWindow
+	// alone would pass this; so would checkNamedTokens (every token it states is in the evidence).
 	claims := []DraftClaim{{
 		Text: "BRAVO 2 reports all quiet at the bridge.", CitedEvidenceIDs: []string{evID},
-		TWindowStart: weekOld, TWindowEnd: weekOld,
 	}}
 	scope := QuestionTimeScope("What is BRAVO 2's status at the bridge right now?", now)
 	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, scope)
@@ -322,6 +314,51 @@ func TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown(t *testing.T) {
 	}
 	if len(lines) != 1 || lines[0].Unknown {
 		t.Fatalf("with no question time scope the same claim should pass (sanity check on the test itself): %+v", lines)
+	}
+}
+
+// TestCheckClaims_RealSubSecondTimestampsAccepted is the reviewer's OTHER false-refusal specimen
+// (phase-6 round-3 REVIEW.md §5, round-4 brief Fix 2): every gate fixture's callTime used an
+// explicit zero-nanosecond literal, so a model's own whole-second RFC3339 window text happened
+// to line up with it by coincidence — a REAL sensor timestamp (sub-second precision, as every
+// one in this product actually is) almost never matched a model-rounded window exactly, and
+// checkTimeWindow then rejected an otherwise entirely correct, well-grounded claim. Round-4 Fix 2
+// removes the model-declared window entirely; CheckClaims now computes it from the cited
+// observations' own real (sub-second, nanosecond-precision) times, so it trivially contains them
+// by construction — this must now be accepted, not refused.
+func TestCheckClaims_RealSubSecondTimestampsAccepted(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	// Deliberately NOT a round number of seconds — every gate fixture elsewhere in this package
+	// uses time.Date(..., 0, time.UTC) (zero nanoseconds), which is exactly the property that hid
+	// this bug; a real sensor/CoT/voice timestamp never has that property.
+	t1 := time.Date(2026, 12, 11, 18, 11, 24, 751445000, time.UTC)
+	t2 := t1.Add(10*time.Second + 123456*time.Microsecond)
+
+	evID1 := obs.EvidenceIDForCoT("U1", t1)
+	if _, err := store.Append(ctx, obs.Input{
+		Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &t1, EvidenceID: evID1,
+		Producer: obs.Producer{Kind: "wire"},
+		Payload:  mustJSON(t, obs.CoTPayload{UID: "U1", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	evID2 := obs.EvidenceIDForCoT("U2", t2)
+	if _, err := store.Append(ctx, obs.Input{
+		Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &t2, EvidenceID: evID2,
+		Producer: obs.Producer{Kind: "wire"},
+		Payload:  mustJSON(t, obs.CoTPayload{UID: "U2", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	claims := []DraftClaim{{Text: "BRAVO 2 reported in.", CitedEvidenceIDs: []string{evID1, evID2}}}
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].Unknown {
+		t.Fatalf("a claim citing two real, sub-second-precision timestamps was refused by its own (system-computed) time window: %+v", lines)
 	}
 }
 

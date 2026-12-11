@@ -48,7 +48,7 @@ func Sections(kind Kind) ([]SectionSpec, error) {
 		return []SectionSpec{
 			{"Situation", "Situation", "Summarise the current tactical situation: where is the operation and what is happening."},
 			{"FriendlyForces", "Friendly Forces", "What friendly callsigns have reported their position or status, and where/when."},
-			{"Contacts", "Enemy / Contacts", "What contacts, vehicles or persons of interest have been reported or detected, where and when."},
+			{"Contacts", "Enemy / Contacts", "What contacts, vehicles or persons of interest have been reported or detected, and where. Do not state a clock time or date — the system records each claim's own time automatically; describe only what and where in words."},
 			{"VehiclesOccupancy", "Vehicles & Occupancy", "For every reported or detected vehicle, how many personnel are currently ABOARD or INSIDE it right now — not nearby, not dismounted, not escorting it on foot. Only answer if a cited observation states a count of personnel actually inside the vehicle at the time reported; otherwise there is nothing to say. A report that personnel DISMOUNTED a vehicle is NOT itself a statement of how many (including zero) are now aboard or inside it — do not conclude 'no personnel aboard' or any other occupancy count from a dismount report alone; that is an inference, not something the evidence states. If nothing explicitly states an in-vehicle personnel count, say nothing."},
 			{"Comms", "Communications / Net Status", "What is the status of the voice net and any video/sensor feeds — silent, stale, or active."},
 		}, nil

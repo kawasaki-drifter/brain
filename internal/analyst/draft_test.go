@@ -63,3 +63,33 @@ func TestParseClaims_ClaimsWrongTypeIsStillAnError(t *testing.T) {
 		t.Fatal("parseClaims accepted a wrongly-typed claims field, want an error")
 	}
 }
+
+// TestParseClaims_TrailingProseAfterValidJSONIsIgnored is phase-6 round-4's own live finding
+// (while building Fix 2): this Instruct model sometimes appends a closing explanatory note after
+// an otherwise perfectly well-formed, correctly-shaped claims object, despite the system prompt's
+// own "no commentary" instruction. The OLD strict json.Unmarshal (requires the whole input
+// consumed) turned that trailing sentence into a hard parse error, discarding an entirely correct
+// answer — exactly the over-refusal this round is about. Only the FIRST JSON value is read now;
+// anything after it is ignored, never trusted as content and never required to be absent.
+func TestParseClaims_TrailingProseAfterValidJSONIsIgnored(t *testing.T) {
+	raw := `{"claims": [{"text": "x", "cited_evidence_ids": ["ev:x"]}]}` + "\n\nNote: grounded in the cited insight's own text."
+	claims, err := parseClaims(raw)
+	if err != nil {
+		t.Fatalf("parseClaims = %v, want nil error (trailing prose after valid JSON must be ignored)", err)
+	}
+	if len(claims) != 1 || claims[0].Text != "x" {
+		t.Fatalf("parseClaims = %+v, want one claim with text \"x\"", claims)
+	}
+}
+
+// TestParseClaims_TrailingGarbageAfterBareArrayIsIgnored is the bare-array analogue of the above.
+func TestParseClaims_TrailingGarbageAfterBareArrayIsIgnored(t *testing.T) {
+	raw := `[{"text": "x", "cited_evidence_ids": ["ev:x"]}]` + "\n\nHope that helps!"
+	claims, err := parseClaims(raw)
+	if err != nil {
+		t.Fatalf("parseClaims = %v, want nil error", err)
+	}
+	if len(claims) != 1 || claims[0].Text != "x" {
+		t.Fatalf("parseClaims = %+v, want one claim with text \"x\"", claims)
+	}
+}
