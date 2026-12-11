@@ -104,6 +104,7 @@ func checkFreeTextLaundering(ctx context.Context, store *obs.Store, c DraftClaim
 	text := joinClauseStrip.ReplaceAllString(c.Text, "")
 	var tokens []string
 	tokens = append(tokens, gridOrCountTokenRe.FindAllString(text, -1)...)
+	tokens = append(tokens, shortCountTokenRe.FindAllString(text, -1)...)
 	tokens = append(tokens, countWordTokenRe.FindAllString(text, -1)...)
 	tokens = append(tokens, callsignTokenRe.FindAllString(text, -1)...)
 	if len(tokens) == 0 {
@@ -169,8 +170,14 @@ func structuredHaystack(o obs.Observation) string {
 var (
 	joinClauseStrip    = regexp.MustCompile(`(-?\d+(?:\.\d+)?)m, (-?\d+(?:\.\d+)?)s apart`)
 	gridOrCountTokenRe = regexp.MustCompile(`\b\d{3,}\b`)
-	countWordTokenRe   = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten)\b`)
-	callsignTokenRe    = regexp.MustCompile(`\b[A-Z][A-Za-z]* \d+\b`)
+	// shortCountTokenRe mirrors internal/fuse's own shortCountRe (REVIEW.md Finding 5): a 1-2
+	// digit personnel/vehicle count stated only in a hostile remark or unparsed transcript prose
+	// — never in the narrower structured haystack checkFreeTextLaundering builds — must be caught
+	// here the same way a 3+-digit or spelled-out count already is, not just by EvidenceCheck's
+	// own (unnarrowed) short-count scan over the full payload.
+	shortCountTokenRe = regexp.MustCompile(`\b\d{1,2}\b`)
+	countWordTokenRe  = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten)\b`)
+	callsignTokenRe   = regexp.MustCompile(`\b[A-Z][A-Za-z]* \d+\b`)
 )
 
 // unknownLine is the UNKNOWN shape for a report section/aspect the model drafted no claim for at

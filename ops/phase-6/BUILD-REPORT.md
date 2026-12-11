@@ -17,4 +17,67 @@ Committed the four files the review found uncommitted at HEAD (`Makefile`'s `gat
 
 ## Fixes applied this round
 
-(filled in below as each lands)
+### Fix 4a — gate-phase2's unanchored `-run 'Gate'` (Finding 2)
+
+`gate-phase2`'s own `go test` step used a bare `-run 'Gate'` substring, which matched every later
+phase's `TestGate*` too — including phase 6's new, slow, live G-ANA tests — and had no `-timeout`
+override, so chaining `make gate-phase6` (which depends on `gate-phase2`) blew `go test`'s
+unmodified 10-minute default before `gate-phase6`'s own step (which does set `-timeout 1800s`) was
+ever reached. Anchored to `gate-phase2`'s own tests only: `-run '^TestGateOBS|^TestGateEV3'`,
+matching the convention every later phase's gate target already uses for its own tests. Verified:
+`make gate-phase2` alone now runs in ~4s, not 10+ minutes.
+
+### Fix 4b — sealkey software-key persistence never actually reopened (Finding 9, pre-existing)
+
+`wrapSoftware` writes a 64-byte (masked-DEK || mask) blob; the read-back path checked
+`len(b) == 32`, which can never match, so every process restart under
+`BRAIN_DEV_SOFTWARE_KEY=1` silently minted a fresh random DEK and overwrote the key file,
+orphaning every observation already sealed under the old one — and there was no unwrap function
+at all. Fixed the length check to 64 and added `unwrapSoftware` (XORs the masked bytes against
+the mask already stored in plain alongside them — `wrapSoftware`'s own mask derivation depends on
+the DEK, so it cannot be recomputed on read-back; storing it alongside avoids needing to).
+Added `TestSoftwareKeySurvivesRestart` (opens, closes, reopens the same `runDir`/missionID, asserts
+the DEK is identical) and `TestWrapUnwrapSoftwareRoundTrips`.
+
+### Fix 2a — short numeric counts uncatchable by §4.3 point 3 (Finding 5 / mutant R1)
+
+`gridOrCountRe`/`gridOrCountTokenRe` only matched 3+ digit runs, so a model-drafted 1-2 digit
+personnel/vehicle count with zero evidentiary support (e.g. "7 dismounted personnel") passed as
+`measured`. Added a new `shortCountRe` (`\b\d{1,2}\b`) and `checkShortCounts`, applied **only** to
+`obs.InsightAskClaim`/`obs.InsightReportClaim` — deliberately NOT to every insight kind, because
+fuse's own deterministically-computed insights legitimately state small numbers that have no
+reason to appear verbatim in their cited evidence (`fused_contact`'s "corroborated by 2 video
+track(s)", `net_silent`/`feed_stale`'s rendered duration); `checkJoin` already polices
+`fused_contact`'s own distance/gap numbers by computed-value comparison instead of lexical lookup.
+Confirmed this scoping is load-bearing, not academic: `TestGateFUS6_AUAIRDemoScenario`'s real fused
+claim text is "...corroborated by 2 video track(s)...", and a first draft of this fix that applied
+the new check to every kind failed exactly that gate until the Kind guard was added back.
+
+Also extended `internal/analyst/check.go`'s `checkFreeTextLaundering` with the same short-count
+regex (`shortCountTokenRe`), since a short count stated only in a hostile CoT remark's free text
+(never in the narrower structured-only haystack that function builds) would otherwise still pass —
+the same class of laundering G-ANA-6's fix already closes for grids/callsigns/3+-digit counts.
+
+New tests: `TestCheckShortCounts_RejectsInventedShortCount`,
+`TestEvidenceCheck_ShortCountOnlyAppliesToModelDraftedKinds` (fuse package);
+`TestCheckClaims_HostileRemarkNeverGroundsAShortCount` (analyst package).
+
+### Fix 3b — a well-formed `{}` reply was a parse error, not zero claims (Finding 8)
+
+`parseClaims` only treated `{"claims": [...]}` with a **non-nil** `Claims` as valid; a bare `{}`
+(observed live from qwen3:32b) unmarshalled cleanly but with `Claims == nil`, so it fell through to
+the final `fmt.Errorf` — surfacing to `/v1/ask` as a 502, not the UNKNOWN the package's own doc
+comment promises. Fixed: once `json.Unmarshal` into the wrapped shape succeeds with no error at
+all (object parsed, whether or not it has a `claims` key), return `wrapped.Claims` as-is — nil or
+an explicit empty slice both mean zero claims. A reply that is not valid JSON in either shape (bare
+array or object) still errors, unchanged. New tests in `draft_test.go` cover `{}`,
+`{"claims":[]}`, a bare array, a wrapped array, non-JSON prose (still errors), and a
+wrongly-typed `claims` field (still errors, so this did not become "anything goes").
+
+### Fix 3a — `/v1/ask` had no explicit UNKNOWN fallback on zero claims (Finding 7)
+
+`Ask` returned `AskResult{Lines: []Line{}, ...}` whenever the drafter produced zero claims (a
+correct decline, or a zero-claims reply per Fix 3b) — no signal distinguishing "brain looked and
+found nothing" from a client-side rendering bug. Mirrored `report.go`'s own per-section fallback:
+`if len(lines) == 0`, one explicit `unknownLine("nothing in the store supports an answer to this
+question")`. New test: `TestAsk_ZeroDraftedClaimsBecomesExplicitUnknown`.

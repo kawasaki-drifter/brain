@@ -34,6 +34,13 @@ func Ask(ctx context.Context, store *obs.Store, drafter Drafter, question string
 	if err != nil {
 		return AskResult{}, err
 	}
+	if len(lines) == 0 {
+		// REVIEW.md Finding 7: mirror report.go's own "a section with no supported claim says
+		// UNKNOWN" fallback — zero drafted claims (the model correctly declining, or a well-formed
+		// "{}"/"{"claims":[]}" reply per Finding 8) must read as "brain looked and found nothing",
+		// never as an empty list a client could mistake for its own rendering bug.
+		lines = []Line{unknownLine("nothing in the store supports an answer to this question")}
+	}
 	return AskResult{
 		Lines: lines, MatchedTerms: retrieved.MatchedTerms,
 		ObservationsLen: len(retrieved.Observations), Truncated: retrieved.Truncated,

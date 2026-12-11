@@ -71,6 +71,20 @@ func EvidenceCheck(ctx context.Context, store *obs.Store, in obs.Input) (CheckRe
 			return res, nil
 		}
 	}
+	// Short numeric counts (1-2 digit numerals, and number words via checkNamedTokens' own
+	// countWordRe) are policed ONLY for the two model-drafted kinds. fuse's own computed insights
+	// (fused_contact's "corroborated by 2 video track(s)", net_silent/feed_stale's rendered
+	// duration) legitimately state a small number THIS PACKAGE computed, that has no reason to
+	// appear verbatim in any cited observation's payload — checkJoin already polices fused_contact's
+	// distance/gap numbers the same way, by computed-value comparison rather than lexical lookup.
+	// A free-drafted ask/report claim has no such excuse: every digit it states is either grounded
+	// in a cited observation or invented, so it alone gets the stricter scan (phase-6 round-2
+	// REVIEW.md Finding 5 / mutant R1).
+	if p.Kind == obs.InsightAskClaim || p.Kind == obs.InsightReportClaim {
+		if res := checkShortCounts(p, cited); !res.OK {
+			return res, nil
+		}
+	}
 	if res := checkJoin(p); !res.OK {
 		return res, nil
 	}
@@ -164,6 +178,35 @@ func checkNamedTokens(p obs.InsightPayload, cited []obs.Observation) CheckResult
 	for _, tok := range tokens {
 		if !strings.Contains(haystack, strings.ToLower(tok)) {
 			return unknown(fmt.Sprintf("claim names %q, which does not appear in any cited observation's payload (§4.3 point 3)", tok))
+		}
+	}
+	return CheckResult{OK: true}
+}
+
+// shortCountRe finds a bare 1-2 digit numeral — REVIEW.md Finding 5: gridOrCountRe's {3,} floor
+// left a 1-2 digit personnel/vehicle count (far more natural English than spelling it out)
+// invisible to §4.3 point 3 entirely. Kept separate from gridOrCountRe, rather than just dropping
+// its floor, because this one is applied ONLY to model-drafted kinds — see checkShortCounts.
+var shortCountRe = regexp.MustCompile(`\b\d{1,2}\b`)
+
+// checkShortCounts is the Finding-5 fix, called only for obs.InsightAskClaim/InsightReportClaim
+// (see EvidenceCheck): every 1-2 digit numeral the claim's text states, outside the join clause,
+// must also appear in a cited observation's raw payload bytes — the same rule checkNamedTokens
+// already applies to grids/callsigns/3+-digit numbers and spelled-out counts, extended down to
+// short numerals for free-drafted claims only.
+func checkShortCounts(p obs.InsightPayload, cited []obs.Observation) CheckResult {
+	text := joinClauseRe.ReplaceAllString(p.Text, "")
+
+	var evidenceBlob strings.Builder
+	for _, o := range cited {
+		evidenceBlob.Write(o.Payload)
+		evidenceBlob.WriteByte('\n')
+	}
+	haystack := strings.ToLower(evidenceBlob.String())
+
+	for _, tok := range shortCountRe.FindAllString(text, -1) {
+		if !strings.Contains(haystack, tok) {
+			return unknown(fmt.Sprintf("claim names %q, which does not appear in any cited observation's payload (§4.3 point 3, short count)", tok))
 		}
 	}
 	return CheckResult{OK: true}

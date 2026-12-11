@@ -58,6 +58,52 @@ func TestCheckNamedTokens_IgnoresJoinClauseNumbers(t *testing.T) {
 	}
 }
 
+// TestCheckShortCounts_RejectsInventedShortCount is phase-6 round-2 REVIEW.md Finding 5 / mutant
+// R1: a 1-2 digit personnel/vehicle count with zero support in the cited evidence must be caught
+// — the gap gridOrCountRe's {3,} floor left wide open for ask/report claims specifically.
+func TestCheckShortCounts_RejectsInventedShortCount(t *testing.T) {
+	cited := []obs.Observation{{EvidenceID: "ev:x", Payload: []byte(`{"text":"two white pickups near the bridge"}`)}}
+
+	bad := obs.InsightPayload{Kind: obs.InsightAskClaim, Text: "7 dismounted personnel were seen near the bridge."}
+	if res := checkShortCounts(bad, cited); res.OK {
+		t.Fatal("checkShortCounts accepted a 1-2 digit count absent from the cited evidence (R1 mutant shape)")
+	}
+
+	ok := obs.InsightPayload{Kind: obs.InsightAskClaim, Text: "2 white pickups were seen near the bridge."}
+	cited2 := []obs.Observation{{EvidenceID: "ev:x", Payload: []byte(`{"text":"2 white pickups near the bridge"}`)}}
+	if res := checkShortCounts(ok, cited2); !res.OK {
+		t.Fatalf("checkShortCounts rejected a short count that IS in the evidence: %+v", res)
+	}
+}
+
+// TestEvidenceCheck_ShortCountOnlyAppliesToModelDraftedKinds confirms the Finding-5 fix is scoped
+// to obs.InsightAskClaim/InsightReportClaim only — fuse's own computed insights (fused_contact's
+// "corroborated by N video track(s)", net_silent/feed_stale's rendered duration) legitimately
+// state a small number this package computed, with no reason to appear verbatim in any cited
+// observation's payload; checkJoin already polices fused_contact's distance/gap numbers by
+// computed-value comparison instead. A regression that applied checkShortCounts to every kind
+// would start silently rejecting real fused-contact insights over their own corroboration count.
+func TestEvidenceCheck_ShortCountOnlyAppliesToModelDraftedKinds(t *testing.T) {
+	src := time.Date(2026, 12, 8, 6, 4, 30, 0, time.UTC)
+	cited := []obs.Observation{{EvidenceID: "ev:x", TSource: &src, Payload: []byte(`{"text":"two vehicles","callsign":"BRAVO 2"}`)}}
+	window := obs.InsightPayload{
+		Kind: obs.InsightFusedContact, Class: obs.ClassComputed,
+		Text:             "BRAVO 2's contact report (two vehicles) is corroborated by 3 video track(s) near the reported position, 8m, 0s apart.",
+		CitedEvidenceIDs: []string{"ev:x"},
+		TWindowStart:     src, TWindowEnd: src,
+		Join: &obs.Join{DistanceM: 8, TimeGapS: 0},
+	}
+	if res := checkNamedTokens(window, cited); !res.OK {
+		t.Fatalf("checkNamedTokens rejected a fused_contact's own computed corroboration count: %+v", res)
+	}
+	// checkShortCounts itself is never reached for this kind — EvidenceCheck's own Kind guard
+	// (not exercised directly here) is what matters; this just confirms the computed text would
+	// fail checkShortCounts if it WERE applied, proving the guard is load-bearing, not a no-op.
+	if res := checkShortCounts(window, cited); res.OK {
+		t.Fatal("checkShortCounts unexpectedly accepted a computed corroboration count absent from evidence — the Kind guard in EvidenceCheck is the only thing protecting fused_contact insights from this")
+	}
+}
+
 // TestCheckTimeWindow_RejectsObservationOutsideWindow is §4.3 point 2's own coverage (phase-5
 // round-2 fix, finding 2 / mutant F9: `evidencecheck.go`'s `if false` around the checkTimeWindow
 // call compiled clean and left the whole gate suite green because nothing ever built a claim

@@ -93,6 +93,12 @@ func buildUserPrompt(question, contextBlock string, anchorNow time.Time) string 
 // trailing prose, markdown fences or a non-JSON reply are refused rather than scraped, so a
 // malformed reply degrades to "no claims drafted" (safe) rather than to a best guess at what the
 // model meant (unsafe).
+//
+// A well-formed JSON object that unmarshals cleanly into the {"claims": [...]} shape but omits
+// the "claims" key entirely (bare "{}", observed live from qwen3:32b) is the model's honest way
+// of saying "nothing supports an answer" — treated as zero claims, not a parse failure
+// (phase-6 round-2 REVIEW.md Finding 8: this used to fall through to the error below and surface
+// to callers as a hard 502, rather than the UNKNOWN the package's own contract promises).
 func parseClaims(raw string) ([]DraftClaim, error) {
 	raw = strings.TrimSpace(raw)
 	raw = strings.TrimPrefix(raw, "```json")
@@ -103,7 +109,7 @@ func parseClaims(raw string) ([]DraftClaim, error) {
 	var wrapped struct {
 		Claims []DraftClaim `json:"claims"`
 	}
-	if err := json.Unmarshal([]byte(raw), &wrapped); err == nil && wrapped.Claims != nil {
+	if err := json.Unmarshal([]byte(raw), &wrapped); err == nil {
 		return wrapped.Claims, nil
 	}
 	var bare []DraftClaim
