@@ -129,7 +129,20 @@ gate-phase6: gate-phase5
 # on a different answer run to run against an identical input). netaudit-scope.sh runs once at
 # the end, same as gate-phase6 itself — its own result cannot vary run to run (it is a static
 # audit of the build, not a live model call), so repeating it 3x would add nothing.
+#
+# A warm-up call runs FIRST, timed and logged but never asserted on: gate-phase5's own last step
+# (G-FUS-4) just loaded qwen2.5vl:7b into brain's Ollama; measured directly (round 4), the FIRST
+# analyst call afterwards pays a real, reproducible model-swap cost (qwen2.5vl:7b evicted,
+# qwen3:30b-a3b-instruct's own 25GB loaded back in) of ~20s on this machine — enough to land
+# right on G-ANA-8's own tightened 20s Ask bound by coincidence, not by any latency regression in
+# this phase's own code. G-ANA-8's bound (like round 3's own measured baseline it was tightened
+# from) is a WARM-engine SLA, the same precondition every other phase's live gate already assumes
+# (gate-phase3/4/5's own "model files" environment preconditions) — this warm-up pays that one-time
+# swap cost OUTSIDE the 3 measured, asserted runs, so a real latency regression is still caught,
+# but a cold swap this phase's own code has no control over is not mistaken for one.
 gate-phase6-stable: gate-phase5
+	@echo "gate-phase6-stable: warm-up (pays gate-phase5's own VLM->text model swap cost; not timed, not asserted)"
+	-$(GO) test ./internal/gate/... -run '^TestGateANA1_LiveBridgeQuestionCitesFusedContact$' -timeout 300s -count=1 >/dev/null 2>&1
 	@for i in 1 2 3; do \
 		echo "gate-phase6-stable: live G-ANA suite, run $$i/3"; \
 		$(GO) test ./internal/gate/... -run 'TestGateANA' -v -timeout 1800s -count=1 || exit 1; \
