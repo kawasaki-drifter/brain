@@ -8,16 +8,31 @@ import (
 	"sort"
 	"time"
 
+	"brain/internal/analyst"
 	"brain/internal/door/kafka"
 	"brain/internal/door/mumble"
 	"brain/internal/door/tak"
 	"brain/internal/door/video"
 	"brain/internal/obs"
+	"brain/internal/report"
 	"brain/internal/voice"
 )
 
 //go:embed webmap/*
 var webmapFS embed.FS
+
+// analystServerConfig is everything handleAsk/handleReport need beyond the store (brief items
+// 2/3/4): the client itself (nil disables both endpoints), the mission id stamped on a rendered
+// report, the roster callsigns and named areas retrieve.go's deterministic term matching uses,
+// and the retrieval bound (brief item 2: "bound the context; record the bound" —
+// ops/phase-6/BUILD-REPORT.md cites this exact value).
+type analystServerConfig struct {
+	Client         *analyst.Client
+	MissionID      string
+	Roster         []string
+	Areas          []string
+	RetrievalBound analyst.RetrievalBound
+}
 
 type server struct {
 	mux        *http.ServeMux
@@ -28,16 +43,19 @@ type server struct {
 	roster     *voice.Roster
 	videoDoors map[string]*video.Door
 	startedAt  time.Time // for statusVideo's fps_decoded/fps_detected, the door itself keeps no clock
+	analystCfg analystServerConfig
 }
 
-func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbleDoor *mumble.Door, roster *voice.Roster, videoDoors map[string]*video.Door) http.Handler {
-	s := &server{mux: http.NewServeMux(), store: store, takDoor: takDoor, kafkaDoor: kafkaDoor, mumbleDoor: mumbleDoor, roster: roster, videoDoors: videoDoors, startedAt: time.Now()}
+func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbleDoor *mumble.Door, roster *voice.Roster, videoDoors map[string]*video.Door, analystCfg analystServerConfig) http.Handler {
+	s := &server{mux: http.NewServeMux(), store: store, takDoor: takDoor, kafkaDoor: kafkaDoor, mumbleDoor: mumbleDoor, roster: roster, videoDoors: videoDoors, startedAt: time.Now(), analystCfg: analystCfg}
 	s.mux.HandleFunc("/v1/status", s.handleStatus)
 	s.mux.HandleFunc("/v1/tracks", s.handleTracks)
 	s.mux.HandleFunc("/v1/voice", s.handleVoice)
 	s.mux.HandleFunc("/v1/detections", s.handleDetections)
 	s.mux.HandleFunc("/v1/keyframe", s.handleKeyframe)
 	s.mux.HandleFunc("/v1/insights", s.handleInsights)
+	s.mux.HandleFunc("/v1/ask", s.handleAsk)
+	s.mux.HandleFunc("/v1/report", s.handleReport)
 	s.mux.Handle("/", http.FileServer(http.FS(mustSub(webmapFS, "webmap"))))
 	return s.mux
 }
@@ -479,4 +497,102 @@ func (s *server) handleInsights(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(out)
+}
+
+// askRequest is /v1/ask's body: one free-text question. The question itself is the ANALYST's own
+// trusted input (docs/00 §3: "the analyst's query is trusted; everything arriving on the wire is
+// not") — it is not store data, so it is safe to fold into the user turn's free text the way
+// draft.go already does; what must never happen is retrieved OBSERVATION text leaking into the
+// system message, which draft.go's own hermetic test (client_test.go) pins independently of this
+// handler.
+type askRequest struct {
+	Question string `json:"question"`
+}
+
+// handleAsk is /v1/ask (brief item 3): retrieve, draft, check — and serve ONLY what CheckClaims
+// returned (analyst.AskResult.Lines), never the model's raw draft (G-ANA-4). A 503 when no
+// analyst is configured is an honest absence, not a silent empty answer.
+func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.analystCfg.Client == nil {
+		http.Error(w, "no analyst model configured", http.StatusServiceUnavailable)
+		return
+	}
+	var req askRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if len(req.Question) > 2000 {
+		http.Error(w, "question too long", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	res, err := analyst.Ask(ctx, s.store, s.analystCfg.Client, req.Question,
+		s.analystCfg.Roster, s.analystCfg.Areas, s.analystCfg.RetrievalBound, time.Now())
+	if err != nil {
+		// err is a product-side wrapped error (client.go/draft.go never return the model's raw
+		// text as an error value — a malformed reply is reported as "not the JSON this layer
+		// asked for", never echoed) — safe to show, same posture internal/fuse's own errors take.
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
+}
+
+// reportRequest is /v1/report's body: which product to draft.
+type reportRequest struct {
+	Kind string `json:"kind"` // "sitrep" | "spotrep" | "timeline"
+}
+
+// handleReport is /v1/report (brief item 4): one retrieval, one draft+check per template
+// section, rendered Markdown plus the structured sections for the UI's citation links. Same
+// 503-when-unconfigured posture as handleAsk.
+func (s *server) handleReport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.analystCfg.Client == nil {
+		http.Error(w, "no analyst model configured", http.StatusServiceUnavailable)
+		return
+	}
+	var req reportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	var kind report.Kind
+	switch req.Kind {
+	case string(report.SITREP):
+		kind = report.SITREP
+	case string(report.SPOTREP):
+		kind = report.SPOTREP
+	case string(report.Timeline):
+		kind = report.Timeline
+	default:
+		http.Error(w, `kind must be one of "sitrep", "spotrep", "timeline"`, http.StatusBadRequest)
+		return
+	}
+
+	// G-ANA-8's own bound (≤180s on this M5): the handler's own ceiling is set a little above it
+	// so a measurement that is itself slightly over 180s is reported honestly as a timing
+	// failure, not masked by the handler cutting the request off first.
+	ctx, cancel := context.WithTimeout(r.Context(), 200*time.Second)
+	defer cancel()
+
+	res, err := analyst.Report(ctx, s.store, s.analystCfg.Client, kind, s.analystCfg.MissionID,
+		s.analystCfg.Roster, s.analystCfg.Areas, s.analystCfg.RetrievalBound, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
 }

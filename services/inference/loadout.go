@@ -91,6 +91,14 @@ type Loadout struct {
 	// on OllamaTag says). Optional: a loadout without it means keyframe description never runs
 	// (internal/fuse.Engine.VLM stays nil) — the same honest-absence posture ASR/Detect take.
 	VLM *VLMArtifact `json:"vlm,omitempty"`
+	// Analyst pins the phase-6 analyst engine's structured-claim-drafting model (internal/analyst):
+	// an Ollama tag plus the digest its manifest attests — the same (tag, digest) shape VLM
+	// already uses, for the same reason (there is no local file to pin against; the engine's own
+	// /api/tags answer is what internal/analyst.verifyDigestAtEngine checks the pin against, fail
+	// closed on mismatch — brief item 1, G-ANA-7). Optional: a loadout without it means /v1/ask
+	// and /v1/report never start (cmd/braind leaves the analyst client nil) — the same
+	// honest-absence posture ASR/Detect/VLM all take.
+	Analyst *AnalystArtifact `json:"analyst,omitempty"`
 	// LineagePolicy governs how the policy-aware census (scripts/lineage.sh, docs/design/magazine.md §3)
 	// judges a SELECTED entry's declared lineage: "allied-only" (default, absent = this — the
 	// 2026-09-19 full-lineage rule, docs/00 §3, unchanged) or "operator-chosen", which lets a grade-C
@@ -273,6 +281,37 @@ func LoadVLMArtifact(path string) (*VLMArtifact, error) {
 			"attests nothing (docs/04 #6: verifying nothing is not verification)", path)
 	}
 	return lo.VLM, nil
+}
+
+// AnalystArtifact pins the phase-6 analyst engine's model: the Ollama tag and the manifest
+// digest attested for it.
+type AnalystArtifact struct {
+	OllamaTag string `json:"ollama_tag"`
+	Digest    string `json:"digest"`
+}
+
+// LoadAnalystArtifact mirrors LoadVLMArtifact exactly (absence is a provisioning choice; a
+// present block must be complete) for the analyst's (tag, digest) pin.
+func LoadAnalystArtifact(path string) (*AnalystArtifact, error) {
+	raw, err := artefact.ReadWhole(path, artefact.ControlFileMax)
+	if err != nil {
+		return nil, fmt.Errorf("inference: reading loadout %q: %w", path, err)
+	}
+	var lo Loadout
+	if err := json.Unmarshal(raw, &lo); err != nil {
+		return nil, fmt.Errorf("inference: loadout %q is not JSON: %w", path, err)
+	}
+	if lo.Analyst == nil {
+		return nil, nil
+	}
+	if lo.Analyst.OllamaTag == "" {
+		return nil, fmt.Errorf("inference: loadout %q analyst has no ollama_tag", path)
+	}
+	if lo.Analyst.Digest == "" {
+		return nil, fmt.Errorf("inference: loadout %q analyst has no digest — a pin with no digest "+
+			"attests nothing (docs/04 #6: verifying nothing is not verification)", path)
+	}
+	return lo.Analyst, nil
 }
 
 // LoadEntailArtifacts reads the loadout at path and returns its entail block, or (nil, nil) when the

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"brain/internal/analyst"
 	"brain/internal/door/kafka"
 	"brain/internal/door/mumble"
 	"brain/internal/door/tak"
@@ -181,7 +182,23 @@ func main() {
 		go runFuseEngine(ctx, engine, store, time.Duration(cfg.Fuse.ScanIntervalSeconds*float64(time.Second)))
 	}
 
-	srv := newServer(store, takDoor, kafkaDoor, mumbleDoor, roster, videoDoors)
+	analystClient := buildAnalystClient(cfg)
+	var areaNames []string
+	for _, a := range cfg.Fuse.Areas {
+		areaNames = append(areaNames, a.Name)
+	}
+	var rosterCallsigns []string
+	if roster != nil {
+		rosterCallsigns = roster.Callsigns()
+	}
+
+	srv := newServer(store, takDoor, kafkaDoor, mumbleDoor, roster, videoDoors, analystServerConfig{
+		Client:         analystClient,
+		MissionID:      cfg.Analyst.MissionID,
+		Roster:         rosterCallsigns,
+		Areas:          areaNames,
+		RetrievalBound: analyst.RetrievalBound{MaxObservations: cfg.Analyst.RetrievalMaxObs, MaxChars: cfg.Analyst.RetrievalMaxChars},
+	})
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
 	go func() {
 		log.Printf("braind: listening on http://%s (loopback only)", cfg.ListenAddr)
@@ -302,6 +319,34 @@ func buildFuseEngine(cfg Config, roster *voice.Roster) *fuse.Engine {
 		}
 	}
 	return e
+}
+
+// buildAnalystClient assembles internal/analyst.Client from config, with the loadout's pinned
+// (tag, digest) overriding the config's Analyst fields exactly the way buildFuseEngine's VLM
+// wiring already does (brief item 1: "model from the magazine/loadout path, digest pinned, fails
+// closed on mismatch"). An empty model disables /v1/ask and /v1/report entirely (handleAsk/
+// handleReport answer 503, never a fatal boot error — the rest of brain is useful without an
+// analyst). A wrong-digest pin refuses construction (G-ANA-7) and is logged, not fatal to boot,
+// the same posture a bad VLM endpoint already takes.
+func buildAnalystClient(cfg Config) *analyst.Client {
+	model, digest := cfg.Analyst.Model, cfg.Analyst.Digest
+	if loadoutPath := inference.ResolveLoadoutPath(); loadoutPath != "" {
+		if a, err := inference.LoadAnalystArtifact(loadoutPath); err != nil {
+			log.Fatalf("braind: analyst: loadout %q: %v", loadoutPath, err)
+		} else if a != nil {
+			model, digest = a.OllamaTag, a.Digest
+			log.Printf("braind: analyst: model pinned via loadout %q", loadoutPath)
+		}
+	}
+	if model == "" {
+		return nil
+	}
+	c, err := analyst.New(cfg.Analyst.Endpoint, model, digest, cfg.Analyst.Thinking)
+	if err != nil {
+		log.Printf("braind: analyst: client: %v (/v1/ask and /v1/report disabled)", err)
+		return nil
+	}
+	return c
 }
 
 // runFuseEngine re-scans the store on a fixed interval until ctx is cancelled — the fusion

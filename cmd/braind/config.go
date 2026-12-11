@@ -76,6 +76,20 @@ type Config struct {
 		VLMModel    string `json:"vlm_model"`    // e.g. "qwen2.5vl:7b"; "" disables the VLM
 		VLMDigest   string `json:"vlm_digest"`   // informational unless the loadout overrides it
 	} `json:"fuse"`
+
+	// Analyst configures /v1/ask and /v1/report (phase-6 brief item 1). The endpoint must be
+	// loopback — enforced by internal/analyst.New, not just by this default (CLAUDE.md rule 2,
+	// G-NET-1), and the loadout's own (tag, digest) pin (inference.LoadAnalystArtifact)
+	// overrides AnalystModel/AnalystDigest below exactly the way it already overrides the VLM's.
+	Analyst struct {
+		Endpoint          string `json:"endpoint"` // default "http://127.0.0.1:11435"
+		Model             string `json:"model"`    // e.g. "qwen3:32b"; "" disables /v1/ask and /v1/report
+		Digest            string `json:"digest"`   // informational unless the loadout overrides it
+		Thinking          bool   `json:"thinking"` // qwen3 thinking mode — see BUILD-REPORT.md's measurement
+		RetrievalMaxObs   int    `json:"retrieval_max_observations"`
+		RetrievalMaxChars int    `json:"retrieval_max_chars"`
+		MissionID         string `json:"mission_id"` // stamped on rendered reports; defaults to Config.MissionID
+	} `json:"analyst"`
 }
 
 // VideoStreamConfig is one subscribed RTSP stream's full configuration (phase-4 brief item 2).
@@ -152,6 +166,18 @@ func LoadConfig() (Config, error) {
 	}
 	if cfg.Fuse.VLMEndpoint == "" {
 		cfg.Fuse.VLMEndpoint = "http://127.0.0.1:11435"
+	}
+	if cfg.Analyst.Endpoint == "" {
+		cfg.Analyst.Endpoint = "http://127.0.0.1:11435"
+	}
+	if cfg.Analyst.RetrievalMaxObs == 0 {
+		cfg.Analyst.RetrievalMaxObs = 300 // analyst.DefaultRetrievalBound's own figure
+	}
+	if cfg.Analyst.RetrievalMaxChars == 0 {
+		cfg.Analyst.RetrievalMaxChars = 16000
+	}
+	if cfg.Analyst.MissionID == "" {
+		cfg.Analyst.MissionID = cfg.MissionID
 	}
 	for i := range cfg.Video.Streams {
 		s := &cfg.Video.Streams[i]
