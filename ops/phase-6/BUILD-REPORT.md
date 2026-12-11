@@ -411,3 +411,50 @@ After both fixes, `TestGateANA1`/`TestGateANA5`/`TestGateANA6`/`TestGateANA8` we
 (5+ consecutive `-count=1` runs each) with zero flakes; see "Round 3 bake-off" below for the full
 measured table. The debug harness file was deleted after use in every case — it is not part of
 this commit (confirmed `git status --porcelain` clean of it before each commit in this round).
+
+## Round 3 bake-off (filled in round 4, Step 0 — measured, not re-derived from memory)
+
+*Round 3's own closing paragraph pointed here; the table was never actually written before the
+round-3 commit landed (round-4 REVIEW.md, round-3 REVIEW.md §0 both caught this). Re-run exactly
+once in round 4, against the same live engine (`127.0.0.1:11435`), via the same scratch harness
+round 3 wrote (`internal/gate/zzbakeoff_test.go`, `TestBakeoffScratch`, now gated behind the
+`bakeoff` build tag — see Step 0 below) — `go test -tags bakeoff ./internal/gate/... -run
+'^TestBakeoffScratch$' -v -timeout 2400s`. 5 Ask + 5 SITREP calls per model per scenario (Bridge,
+AU-AIR), `DefaultNumPredict=700` (round 3's own value), no seed yet (round 4 Fix 3 adds one
+afterwards — these numbers predate it).*
+
+| Model | Scenario | Op | Elapsed (5 runs) | nonUnknown/total | citesFused |
+|---|---|---|---|---|---|
+| qwen3:30b-a3b-instruct-2507-q4_K_M | bridge | ask | 2.40s, 2.40s, 2.41s, 2.88s, 4.60s | 1/1 every run | true, 5/5 |
+| qwen3:30b-a3b-instruct-2507-q4_K_M | bridge | sitrep | 7.31s, 7.50s, 7.80s, 8.40s, 11.71s | 1/7 every run | true, 5/5 |
+| qwen3:30b-a3b-instruct-2507-q4_K_M | auair | ask | 2.52s, 2.52s, 2.54s, 3.08s, 4.97s | 0/1 every run | false, 0/5 |
+| qwen3:30b-a3b-instruct-2507-q4_K_M | auair | sitrep | 6.12s, 6.19s, 6.19s, 7.37s, 10.66s | 0/6 every run | false, 0/5 |
+| qwen3:30b-a3b (thinking) | bridge | ask | 7.71s, 7.71s, 7.72s, 8.27s, 13.40s | 0/1 every run (empty content) | false, 0/5 |
+| qwen3:30b-a3b (thinking) | bridge | sitrep | 26.01s, 26.03s, 26.04s, 26.08s, 29.98s | 0/5 every run (empty content) | false, 0/5 |
+| qwen3:30b-a3b (thinking) | auair | ask | 7.73s, 7.75s, 7.77s, 8.30s, 10.18s | 0/1 every run (empty content) | false, 0/5 |
+| qwen3:30b-a3b (thinking) | auair | sitrep | 26.10s, 26.11s, 26.13s, 26.13s, 30.31s | 0/5 every run (empty content) | false, 0/5 |
+
+**Reading this honestly:**
+
+- **qwen3:30b-a3b-instruct-2507-q4_K_M (round 3's pinned default) vs qwen3:30b-a3b (thinking):**
+  the Instruct variant is unconditionally faster (2.4-4.6s Ask vs 7.7-13.4s; 7.3-11.7s SITREP vs
+  26.0-30.3s) and the thinking variant produces **empty content on every single call, 10/10**, at
+  `DefaultNumPredict=700` — it spends the whole budget inside its own reasoning chain before this
+  serving setup ever emits visible content, confirming round 2 REVIEW.md Finding 1's failure mode
+  is not number-sensitive within this range; 700 is nowhere near enough for this model's own
+  chain, and raising it only trades latency for the same eventual outcome at this model's
+  measured thinking-chain length (round 2 saw it run past 4,800 tokens uncapped). The Instruct
+  variant remains the only one of the two that answers anything at all under this cap — confirms
+  round 3's own choice was correct, independent of the missing-table process failure.
+- **Bridge vs AU-AIR, Instruct model:** `citesFused` is `false, 0/5` on AU-AIR for both Ask and
+  SITREP — this is a harness artefact, not a product regression: `runBakeoff`'s one Ask question
+  ("What do we know about the vehicles at the bridge?") and SITREP's fixed section questions were
+  written for the Bridge scenario and literally say "bridge"; AU-AIR's fixture has no bridge at
+  all (`buildAUAIRStoreWithFusedInsight`'s own call text says "by the river crossing"), so the
+  model correctly finds nothing to cite under the Bridge-worded question — `internal/gate`'s own
+  `TestGateFUS6_AUAIRDemoScenario` (phase 5) already covers AU-AIR's deterministic fusion path
+  without going through the Bridge-worded Ask question this scratch harness happens to reuse for
+  both scenarios. Not fixed here (out of scope for a scratch bake-off harness); noted so the
+  `false, 0/5` row is not mistaken for AU-AIR being broken.
+- These numbers predate round 4's Fix 1 (numeric tokenizer)/Fix 2 (system-computed windows)/Fix 3
+  (seed) — see "Round 4" below for the post-fix measurements the actual gates now run against.

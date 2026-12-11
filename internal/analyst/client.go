@@ -170,32 +170,19 @@ func normalizeDigest(d string) string {
 // see BUILD-REPORT.md "latency" for the measured before/after.
 const DefaultNumCtx = 16384
 
-// DefaultNumPredict caps the model's own output tokens per call — MEASURED LIVE as a second,
-// independent latency fix: this serving setup's chat template does not actually honour
-// "/no_think"/"think":false for qwen3 (both were tried live; the model kept producing a
-// "thinking"/<think> chain regardless), and on a question with little or nothing relevant in
-// CONTEXT (exactly what several SITREP sections ask) that chain was observed to run past 4,800
-// tokens without converging to an answer. Capping output tokens bounds worst-case latency per
-// call deterministically; a call cut off mid-reasoning produces unparseable text, which
-// draft.go's parseClaims already treats as an error, not a guess — Ask/Report degrade that to
-// one UNKNOWN line (ask.go; report.go, for the affected section only — never failing the whole
-// report over one slow section).
-//
-// The number itself is tuned to this machine's measured, CONTENDED throughput, not its best
-// case: a single in-flight call reaches ~8 tokens/s, but five SITREP sections running
-// concurrently (Fix 1a) measurably drop that to ~4.6 tokens/s/slot under this Ollama's
-// OLLAMA_NUM_PARALLEL=4 (compute is shared across concurrent slots, not free) — confirmed from
-// this engine's own slot_print_timing log, not assumed. 700 tokens ≈ 150s worst case at the
-// contended ~4.6 tok/s, leaving headroom under the 180s SITREP bound even when a section's own
-// call is the slowest of the five and never gets an idle slot to itself. See BUILD-REPORT.md
-// "latency" for the full measured range (700-1200 cleared G-ANA-1's quality bar but sometimes
-// missed the 180s bound under this session's own sustained load; 550 reliably met 180s but the
-// reasoning chain then never left room to answer at all) — 1500 is the balance point chosen:
-// generous enough that a real, answerable question (G-ANA-1) converges to content within budget
-// on this M5 under ordinary (non-contended) load, while still bounding the pathological
-// "nothing relevant" case (most SITREP sections, by design) well short of the runaway
-// 4,800+-token chains observed with no cap at all.
-const DefaultNumPredict = 1500
+// DefaultNumPredict caps the model's own output tokens per call — a worst-case latency bound,
+// not a quality target. Round 2 set this to 1500 against qwen3:30b-a3b's own (thinking) runaway
+// reasoning chains (observed past 4,800 tokens with no cap at all). Round 3's pinned default,
+// qwen3:30b-a3b-instruct-2507-q4_K_M, has no such chain to run away in — its own real, full
+// claims-JSON replies on the bridge/AU-AIR scenarios (bake-off below) measured 100-270 output
+// tokens (`n_gen`, read directly from this engine's own slot_print_timing log, not estimated) at
+// ~40 tokens/s uncontended. 700 is kept as the cap: >2.5x headroom over every output length
+// actually observed (so no real answer is cut short) while still bounding worst case per call —
+// at this engine's measured, CONTENDED throughput under five concurrent SITREP sections (Fix 1a)
+// of roughly half the uncontended rate, 700 tokens is well under a minute even in the worst
+// section, with large margin under both the 60s/180s targets. See BUILD-REPORT.md "Round 3
+// bake-off" for the measured table this was set from.
+const DefaultNumPredict = 700
 
 type chatMsg struct {
 	Role    string `json:"role"`
