@@ -16,6 +16,18 @@ const (
 	InsightNetSilent           InsightKind = "net_silent"
 	InsightFeedStale           InsightKind = "feed_stale"
 	InsightKeyframeDescription InsightKind = "keyframe_description"
+
+	// InsightAskClaim and InsightReportClaim are phase-6 additions: a structured claim the analyst
+	// (internal/analyst) drafted in answer to a question (/v1/ask) or for one section of a report
+	// (/v1/report). Unlike every kind above, these are NEVER appended to the store — an Ask or
+	// Report answer is ephemeral, re-derived per request from observations and insights already
+	// there, so they are deliberately absent from validInsightKinds (schema.go): a caller that
+	// tried to Append one would be refused as "unknown kind", the honest behaviour for a payload
+	// shape this store never persists. The two kinds exist only so internal/fuse.EvidenceCheck
+	// (which inspects the payload, never the store's schema) can run over them exactly as it runs
+	// over a fused/rule claim — one §4.3 implementation, not a second copy of it for the analyst.
+	InsightAskClaim    InsightKind = "ask_claim"
+	InsightReportClaim InsightKind = "report_claim"
 )
 
 // Class is the provenance class an insight carries (docs/00-PRODUCT.md §3). Defined here, not
