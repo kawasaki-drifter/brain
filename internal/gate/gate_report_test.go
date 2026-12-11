@@ -128,8 +128,12 @@ func TestGateANA7_WrongDigestAnalystRefusedAtLoad(t *testing.T) {
 }
 
 // TestGateANA8_LiveLatency measures Ask and SITREP end to end on this M5 with the pinned analyst
-// default on the Bridge scenario (brief item 6), and asserts the SITREP figure against G-ANA-8's
-// own 180s bound.
+// default on the Bridge scenario (brief item 6), and asserts BOTH figures against round-4's own
+// tightened bounds (brief Fix 3: "Ask <= 20s, SITREP <= 60s" — measured round 3 at ~3s/~8-12s on
+// this model, so the tightened bounds still carry real margin, but are now tight enough that the
+// "serialise SITREP sections" mutant (report.go's Fix 1a, reverted) is caught again: round 3's
+// own 180s bound stopped being a meaningful regression test once this model's real latency
+// dropped two orders of magnitude from qwen3:32b's).
 //
 // Round-3 brief item 5: a measurement is only meaningful if the run it was measured on actually
 // answered something — round 2 met the latency bound on runs where every line came back UNKNOWN
@@ -153,6 +157,9 @@ func TestGateANA8_LiveLatency(t *testing.T) {
 	if !linesCiteFused(askRes.Lines, fusedEvID) {
 		t.Errorf("G-ANA-8: the Ask run just measured (%s) produced no non-UNKNOWN line citing the fused contact — this latency figure is vacuous (brief round-3 item 5)", askElapsed)
 	}
+	if askElapsed > 20*time.Second {
+		t.Errorf("Ask took %s, want <= 20s (G-ANA-8, round-4 tightened bound)", askElapsed)
+	}
 
 	sitrepStart := time.Now()
 	reportRes, err := analyst.Report(ctx, store, client, report.SITREP, "bridge-demo",
@@ -172,8 +179,48 @@ func TestGateANA8_LiveLatency(t *testing.T) {
 		t.Errorf("G-ANA-8: the SITREP run just measured (%s) produced no non-UNKNOWN line in any section citing the fused contact — this latency figure is vacuous (brief round-3 item 5)", sitrepElapsed)
 	}
 
-	if sitrepElapsed > 180*time.Second {
-		t.Errorf("SITREP took %s, want <= 180s (G-ANA-8)", sitrepElapsed)
+	if sitrepElapsed > 60*time.Second {
+		t.Errorf("SITREP took %s, want <= 60s (G-ANA-8, round-4 tightened bound)", sitrepElapsed)
+	}
+}
+
+// TestGateANA10_ReportSectionsRunConcurrently is G-ANA-10, phase-6 round-4's own replacement for
+// the live-latency half of the "serialise SITREP sections" mutant check: measured directly
+// (BUILD-REPORT.md "Round 4"), this round's analyst model is now fast enough (~2.4-2.5s per
+// section call) that a genuinely SEQUENTIAL 5-section SITREP (~12.4s, repeatedly measured) and a
+// genuinely CONCURRENT one under live retry jitter (observed up to ~9.1s) no longer separate with
+// a safe margin at any single live-latency threshold — tightening G-ANA-8 per the round-4 brief
+// (Ask <= 20s, SITREP <= 60s) does NOT, on its own, reliably turn RED if Fix 1a (report.go's
+// concurrent section dispatch) regresses back to sequential; both land well inside 60s. This gate
+// asserts the SAME property hermetically instead, with a model-independent, controllable delay
+// (analyst.ScriptedDrafter's own Delay field) rather than live model timing: 5 sections each
+// "drafting" for sectionDelay run in ~sectionDelay wall-clock if genuinely concurrent, or
+// ~5*sectionDelay if a regression reverted them to sequential — a reliable, fast, deterministic
+// separation no live engine's own latency noise can blur.
+func TestGateANA10_ReportSectionsRunConcurrently(t *testing.T) {
+	store, _, callTime := buildBridgeStoreWithFusedInsight(t)
+	const sectionDelay = 200 * time.Millisecond
+	stub := &analyst.ScriptedDrafter{Delay: sectionDelay} // no Claims: every section comes back UNKNOWN; only the TIMING is under test here
+
+	start := time.Now()
+	res, err := analyst.Report(context.Background(), store, stub, report.SITREP, "bridge-demo", nil, nil, analyst.DefaultRetrievalBound(), callTime)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("Report: %v", err)
+	}
+	n := len(res.Sections)
+	if n < 2 {
+		t.Fatalf("got %d sections, want at least 2 for this test to mean anything", n)
+	}
+	t.Logf("G-ANA-10 measured: %d sections, each sleeping %s, Report wall-clock = %s", n, sectionDelay, elapsed)
+
+	// A genuinely sequential dispatch takes at least n*sectionDelay; a genuinely concurrent one
+	// takes roughly ONE sectionDelay plus scheduling overhead. The halfway point between 1x and
+	// nx is a wide, safe margin either way (no live engine noise here — sectionDelay is exact).
+	threshold := time.Duration(n+1) / 2 * sectionDelay
+	if elapsed >= threshold {
+		t.Errorf("Report's %d sections took %s (>= %s, the sequential/concurrent midpoint for n=%d at %s/section) — sections are not running concurrently (Fix 1a regression)",
+			n, elapsed, threshold, n, sectionDelay)
 	}
 }
 

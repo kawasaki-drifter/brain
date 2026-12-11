@@ -101,7 +101,7 @@ gate-phase5: gate-phase4
 	./scripts/netaudit-scope.sh
 	@echo "gate-phase5: ALL GREEN"
 
-# make gate-phase6: one command — G-ANA-2/3/4/7/9 (internal/gate/gate_ask_test.go,
+# make gate-phase6: one command — G-ANA-2/3/4/7/9/10/11 (internal/gate/gate_ask_test.go,
 # gate_report_test.go) are hermetic: they drive internal/analyst's REAL code (Retrieve,
 # CheckClaims, Ask, Report) over a hand-built store with analyst.ScriptedDrafter (the brief's own
 # "stub analyst"), the same doors-against-doubles split every earlier phase's gate already takes.
@@ -110,9 +110,9 @@ gate-phase5: gate-phase4
 # round 3 — see ops/phase-6/BUILD-REPORT.md "Round 3") — an environment precondition exactly like
 # gate-phase3/4/5's own model files; SKIP (not fail), loudly, if that Ollama is unreachable. The
 # -timeout is raised well past go test's 10-minute default: G-ANA-8 drives its own live Ask and a
-# five-section (parallel) SITREP, and the package runs every other live G-ANA test in the same
-# process first; round 3's default typically finishes the whole live suite in well under a minute,
-# but the generous timeout is kept as a ceiling against a slow/unreachable engine, not a target.
+# five-section (concurrent) SITREP, and the package runs every other live G-ANA test in the same
+# process first; this model typically finishes the whole live suite in well under 20s, but the
+# generous timeout is kept as a ceiling against a slow/unreachable engine, not a target.
 # netaudit-scope.sh runs again here (see gate-phase2's comment) so the whole-closure audit
 # also covers internal/analyst's new Ollama client (loopback-only by construction, digest-pinned
 # and verified against the live engine, G-ANA-7) on a bare `make gate-phase6`.
@@ -120,6 +120,22 @@ gate-phase6: gate-phase5
 	$(GO) test ./internal/gate/... -run 'TestGateANA' -v -timeout 1800s
 	./scripts/netaudit-scope.sh
 	@echo "gate-phase6: ALL GREEN"
+
+# make gate-phase6-stable: phase-6 round-4 brief Fix 3 — "make gate-phase6 must pass 3
+# consecutive times in a clean worktree at HEAD". Depends on gate-phase5, not gate-phase6, so the
+# deterministic, already-exercised-once-is-enough chain (phases 2-5) runs ONCE; what repeats 3x
+# is gate-phase6's own distinguishing content — the live G-ANA suite, the only non-deterministic
+# part of this whole chain (ops/phase-6/REVIEW.md round 3: a live, greedy-decoded model landing
+# on a different answer run to run against an identical input). netaudit-scope.sh runs once at
+# the end, same as gate-phase6 itself — its own result cannot vary run to run (it is a static
+# audit of the build, not a live model call), so repeating it 3x would add nothing.
+gate-phase6-stable: gate-phase5
+	@for i in 1 2 3; do \
+		echo "gate-phase6-stable: live G-ANA suite, run $$i/3"; \
+		$(GO) test ./internal/gate/... -run 'TestGateANA' -v -timeout 1800s -count=1 || exit 1; \
+	done
+	./scripts/netaudit-scope.sh
+	@echo "gate-phase6-stable: ALL GREEN (3/3 consecutive)"
 
 testbed-up:
 	./scripts/testbed-up.sh

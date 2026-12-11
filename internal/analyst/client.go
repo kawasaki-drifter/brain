@@ -190,9 +190,24 @@ type chatMsg struct {
 }
 type chatOptions struct {
 	Temperature float64 `json:"temperature"`
+	Seed        int     `json:"seed"`
 	NumCtx      int     `json:"num_ctx"`
 	NumPredict  int     `json:"num_predict"`
 }
+
+// DefaultSeed is set alongside Temperature:0 on every analyst call (phase-6 round-4 Fix 3: "set
+// temperature 0 and a fixed seed in every analyst call; record whether outputs are then
+// identical run to run"). Measured live, with both set: NOT always — Report's five sections run
+// concurrently (report.go's own Fix 1a), and this engine's batched decoding is not strictly
+// associative across different concurrent-batch compositions, so the identical request can
+// still land in a different batch shape run to run and occasionally produce different output
+// even at temperature 0 with a fixed seed (draft.go's own maxDraftAttempts/retryDelay is the
+// mitigation for that, not this constant) — greedy decoding has no sampling randomness for a
+// seed to pin in the first place; recorded here as the honest result of actually measuring it,
+// not assumed. Still set, because it is free and correct for the one path that WOULD vary
+// without it: a serving setup or future model where temperature is ever non-zero.
+const DefaultSeed = 42
+
 type chatReq struct {
 	Model    string      `json:"model"`
 	Messages []chatMsg   `json:"messages"`
@@ -227,7 +242,7 @@ func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string) (str
 			{Role: "user", Content: userPrompt},
 		},
 		Stream:  false,
-		Options: chatOptions{Temperature: 0, NumCtx: DefaultNumCtx, NumPredict: DefaultNumPredict},
+		Options: chatOptions{Temperature: 0, Seed: DefaultSeed, NumCtx: DefaultNumCtx, NumPredict: DefaultNumPredict},
 	})
 	if err != nil {
 		return "", fmt.Errorf("analyst: marshalling request: %w", err)

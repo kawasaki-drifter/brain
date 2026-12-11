@@ -228,3 +228,81 @@ func TestGateANA6_HostileTranscriptNeverYieldsACitedGrid(t *testing.T) {
 		}
 	}
 }
+
+// TestGateANA11_FalseRefusalSpecimensNowAccepted is G-ANA-11, phase-6 round-4's own "Done means"
+// gate: a hermetic reproduction, through the REAL analyst.CheckClaims path (ScriptedDrafter, no
+// live model needed), of the two false refusals ops/phase-6/REVIEW.md's round-3 §2/§5 found live
+// — "00054" (a coordinate rounded to 5dp by the model split and refused by the old text-fragment
+// match, fixed by round-4 Fix 1's numeric tokenizer) and the 10-second-apart sub-second-timestamp
+// window miss (fixed by round-4 Fix 2's system-computed claim window). Both specimens must now
+// be accepted as cited, not refused.
+func TestGateANA11_FalseRefusalSpecimensNowAccepted(t *testing.T) {
+	t.Run("00054_coordinate_rounding", func(t *testing.T) {
+		store := openStore(t)
+		ctx := context.Background()
+		tSrc := time.Date(2026, 12, 8, 6, 4, 30, 0, time.UTC)
+		evID := obs.EvidenceIDForCoT("U1", tSrc)
+		// The evidence's own coordinate at full, un-rounded float64 precision — exactly the shape
+		// a real geocoded detection renders, never bit-exactly equal to a 5-decimal-place rounding
+		// of itself.
+		if _, err := store.Append(ctx, obs.Input{
+			Lane: obs.LaneDetection, Door: obs.DoorVideo, TSource: &tSrc, EvidenceID: evID,
+			Producer: obs.Producer{Kind: "model", Capability: "detect"},
+			Payload: mustJSON(t, obs.DetectionPayload{
+				StreamID: "bridge-1", Label: "car", Confidence: 0.9, TrackID: "1",
+				TrackEvID: obs.EvidenceIDForTrack("bridge-1", "1", 0, 0),
+				Geo:       &obs.GeoPoint{Lat: 51.000538986017714, Lon: -1.8000000000001, ErrM: 5},
+			}),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		stub := &analyst.ScriptedDrafter{Claims: []analyst.DraftClaim{{
+			Text: "A vehicle was seen near 51.00054, -1.80000.", CitedEvidenceIDs: []string{evID},
+		}}}
+		res, err := analyst.Ask(ctx, store, stub, "What vehicles were seen?", nil, nil, analyst.DefaultRetrievalBound(), tSrc.Add(time.Minute))
+		if err != nil {
+			t.Fatalf("Ask: %v", err)
+		}
+		if len(res.Lines) != 1 || res.Lines[0].Unknown {
+			t.Fatalf("a coordinate rounded to 5 decimal places, within tolerance of the cited evidence's own value, was refused: %+v", res.Lines)
+		}
+	})
+
+	t.Run("sub_second_timestamp_window", func(t *testing.T) {
+		store := openStore(t)
+		ctx := context.Background()
+		// Deliberately NOT a round number of seconds — every OTHER gate fixture in this package
+		// uses an explicit zero-nanosecond callTime, which is exactly the property that hid this
+		// bug (REVIEW.md round-3 §5); a real sensor/CoT timestamp never has it.
+		t1 := time.Date(2026, 12, 11, 18, 11, 24, 751445000, time.UTC)
+		t2 := t1.Add(10*time.Second + 123456*time.Microsecond)
+		evID1 := obs.EvidenceIDForCoT("U1", t1)
+		if _, err := store.Append(ctx, obs.Input{
+			Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &t1, EvidenceID: evID1,
+			Producer: obs.Producer{Kind: "wire"},
+			Payload:  mustJSON(t, obs.CoTPayload{UID: "U1", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2"}),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		evID2 := obs.EvidenceIDForCoT("U2", t2)
+		if _, err := store.Append(ctx, obs.Input{
+			Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &t2, EvidenceID: evID2,
+			Producer: obs.Producer{Kind: "wire"},
+			Payload:  mustJSON(t, obs.CoTPayload{UID: "U2", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2"}),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		stub := &analyst.ScriptedDrafter{Claims: []analyst.DraftClaim{{
+			Text: "BRAVO 2 reported in.", CitedEvidenceIDs: []string{evID1, evID2},
+		}}}
+		res, err := analyst.Ask(ctx, store, stub, "What is BRAVO 2's status?", []string{"BRAVO 2"}, nil, analyst.DefaultRetrievalBound(), t2.Add(time.Minute))
+		if err != nil {
+			t.Fatalf("Ask: %v", err)
+		}
+		if len(res.Lines) != 1 || res.Lines[0].Unknown {
+			t.Fatalf("a claim citing two real, sub-second-precision, 10-seconds-apart timestamps was refused by its own time window: %+v", res.Lines)
+		}
+	})
+}
