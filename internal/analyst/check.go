@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -146,12 +145,8 @@ func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, cl
 // never free-drafted by a model from arbitrary cited prose, so the laundering this guards
 // against has no entry point there).
 func checkFreeTextLaundering(ctx context.Context, store *obs.Store, c DraftClaim) (fuse.CheckResult, error) {
-	text := joinClauseStrip.ReplaceAllString(c.Text, "")
-	var tokens []string
-	tokens = append(tokens, gridOrCountTokenRe.FindAllString(text, -1)...)
-	tokens = append(tokens, shortCountTokenRe.FindAllString(text, -1)...)
-	tokens = append(tokens, countWordTokenRe.FindAllString(text, -1)...)
-	tokens = append(tokens, callsignTokenRe.FindAllString(text, -1)...)
+	text := fuse.StripJoinClause(c.Text)
+	tokens := fuse.ExtractNumTokens(text)
 	if len(tokens) == 0 {
 		return fuse.CheckResult{OK: true}, nil
 	}
@@ -167,13 +162,16 @@ func checkFreeTextLaundering(ctx context.Context, store *obs.Store, c DraftClaim
 			haystack.WriteByte('\n')
 		}
 	}
-	safe := strings.ToLower(haystack.String())
+	safeText := haystack.String()
+	safeTokens := fuse.ExtractNumTokens(safeText)
+	lowerSafe := strings.ToLower(safeText)
+
 	for _, tok := range tokens {
-		if !strings.Contains(safe, strings.ToLower(tok)) {
+		if !fuse.TokenMatchesEvidence(tok, safeTokens, lowerSafe) {
 			return fuse.CheckResult{OK: false, Failed: fmt.Sprintf(
 				"claim names %q, which appears only in free-text remarks or unparsed transcript prose, "+
 					"not in any cited observation's structured fields — a sentence embedded in untrusted "+
-					"text is not itself a measurement (analyst injection guard)", tok)}, nil
+					"text is not itself a measurement (analyst injection guard)", tok.Text)}, nil
 		}
 	}
 	return fuse.CheckResult{OK: true}, nil
@@ -236,24 +234,12 @@ func structuredHaystack(o obs.Observation) string {
 	}
 }
 
-// joinClauseStrip/gridOrCountTokenRe/countWordTokenRe/callsignTokenRe mirror internal/fuse's own
-// evidencecheck.go regexes byte for byte — re-derived here rather than exported from fuse and
-// imported, the same "a shared home can red the very census that defines the class" posture
-// internal/fuse.countWordRe itself documents against internal/voice: this guard asks a DIFFERENT
-// question (does the token appear in a NARROWER, structured-only haystack) than fuse's own check
-// (does it appear anywhere at all), and the two must be free to diverge independently.
-var (
-	joinClauseStrip    = regexp.MustCompile(`(-?\d+(?:\.\d+)?)m, (-?\d+(?:\.\d+)?)s apart`)
-	gridOrCountTokenRe = regexp.MustCompile(`\b\d{3,}\b`)
-	// shortCountTokenRe mirrors internal/fuse's own shortCountRe (REVIEW.md Finding 5): a 1-2
-	// digit personnel/vehicle count stated only in a hostile remark or unparsed transcript prose
-	// — never in the narrower structured haystack checkFreeTextLaundering builds — must be caught
-	// here the same way a 3+-digit or spelled-out count already is, not just by EvidenceCheck's
-	// own (unnarrowed) short-count scan over the full payload.
-	shortCountTokenRe = regexp.MustCompile(`\b\d{1,2}\b`)
-	countWordTokenRe  = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten)\b`)
-	callsignTokenRe   = regexp.MustCompile(`\b[A-Z][A-Za-z]* \d+\b`)
-)
+// checkFreeTextLaundering reuses internal/fuse's own exported numeric-token extraction
+// (fuse.ExtractNumTokens/fuse.StripJoinClause/fuse.TokenMatchesEvidence) rather than keeping a
+// second, divergent copy of the same regexes — phase-6 round-4 Fix 1 unified both checks' token
+// extraction onto one implementation (they still ask DIFFERENT questions over DIFFERENT
+// haystacks: this guard's is narrower/structured-only, fuse's own checkNamedTokens' is the whole
+// payload — only the EXTRACTION needed to be shared, not the haystack each compares against).
 
 // unknownLine is the UNKNOWN shape for a report section/aspect the model drafted no claim for at
 // all — distinct from a claim that failed its check (FailedCheck names the §4.3 point), named

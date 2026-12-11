@@ -126,3 +126,31 @@ func TestCheckTimeWindow_RejectsObservationOutsideWindow(t *testing.T) {
 		t.Fatal("checkTimeWindow accepted an observation outside the claim's own declared time window (F9 mutant shape)")
 	}
 }
+
+// TestCheckNamedTokens_DecimalWithinToleranceAccepted is the reviewer's own false-refusal
+// specimen (phase-6 round-3 REVIEW.md §2, round-4 brief Fix 1): a claim rounds a cited
+// observation's own coordinate to 5 decimal places (exactly what internal/analyst/retrieve.go's
+// own "%.5f" shows the model), while the evidence's raw JSON encodes the SAME point at full
+// float64 precision — bit-for-bit different text, same value to well within
+// DefaultCoordTolerance. The old text-fragment match split "51.00054" at its own decimal point
+// and refused the fractional remainder ("00054") outright; the numeric tokenizer must accept it.
+func TestCheckNamedTokens_DecimalWithinToleranceAccepted(t *testing.T) {
+	// 51 + 60/111320 ≈ 51.000538986..., the bridge fixture's own "~60m north" offset, encoded at
+	// full precision exactly as Go's json.Marshal would render the underlying float64 — NOT the
+	// model's own 5-decimal-place rounding of the same value.
+	cited := []obs.Observation{{EvidenceID: "ev:x", Payload: []byte(
+		`{"geo":{"lat":51.000538986017714,"lon":-1.8000000000001}}`,
+	)}}
+
+	p := obs.InsightPayload{Text: "A vehicle was seen near 51.00054, -1.80000."}
+	if res := checkNamedTokens(p, cited); !res.OK {
+		t.Fatalf("checkNamedTokens rejected a coordinate within tolerance of the cited evidence's own value: %+v", res)
+	}
+
+	// A coordinate genuinely absent from the evidence (not just differently rounded) must still
+	// be refused — the tolerance must not have been widened into "accept anything".
+	farOff := obs.InsightPayload{Text: "A vehicle was seen near 51.50000, -1.80000."}
+	if res := checkNamedTokens(farOff, cited); res.OK {
+		t.Fatal("checkNamedTokens accepted a coordinate far outside tolerance of any cited evidence value")
+	}
+}

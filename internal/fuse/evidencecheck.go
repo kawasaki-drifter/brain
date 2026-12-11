@@ -114,6 +114,11 @@ func checkTimeWindow(p obs.InsightPayload, cited []obs.Observation) CheckResult 
 // JOIN, not a restated fact) are never mistaken for an uncited number.
 var joinClauseRe = regexp.MustCompile(`(-?\d+(?:\.\d+)?)m, (-?\d+(?:\.\d+)?)s apart`)
 
+// StripJoinClause removes the join-clause substring joinClauseRe matches — exported so
+// internal/analyst's checkFreeTextLaundering strips the SAME pattern before its own numeric-token
+// scan, rather than keeping a second, divergent copy of this regex.
+func StripJoinClause(text string) string { return joinClauseRe.ReplaceAllString(text, "") }
+
 // checkJoin is §4.3 point 4: a cross-lane claim (Join != nil) must name its join in its own text,
 // and the named numbers must equal Join's own fields — never a number the model or a bug invented
 // independently of the computed value this package actually derived.
@@ -142,71 +147,63 @@ func closeEnough(a, b, tol float64) bool {
 	return d <= tol
 }
 
-// gridOrCountRe finds a bare digit run of 3+ digits (a synthetic numeric grid callout, or any
-// other number stated as digits) outside the join clause.
-var gridOrCountRe = regexp.MustCompile(`\b\d{3,}\b`)
+// evidencePayloadBlob concatenates every cited observation's raw payload bytes — the same
+// haystack checkNamedTokens/checkShortCounts have always scanned, now tokenised numerically
+// (numtoken.go) rather than matched as text fragments.
+func evidencePayloadBlob(cited []obs.Observation) string {
+	var b strings.Builder
+	for _, o := range cited {
+		b.Write(o.Payload)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
 
-// countWordRe mirrors internal/voice's own spelled-count extraction (unexported there; this
-// package's claims are never ASR output, so it is re-derived here rather than imported).
-var countWordRe = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten)\b`)
-
-// callsignLikeRe finds a "Capitalized-word digit" token shaped like a roster callsign ("Bravo 2",
-// "ALPHA 1") — the leading-capital requirement is deliberate: every real callsign in this product
-// is capitalized (testharness.Patrol: "ALPHA 1", "BRAVO 2"), and without it an ordinary lowercase
-// word immediately before a computed count ("corroborated by 2 video track(s)") false-positives
-// as an uncited "callsign" (measured directly: TestGateFUS3 failed on "by 2" before this fix).
-var callsignLikeRe = regexp.MustCompile(`\b[A-Z][A-Za-z]* \d+\b`)
-
-// checkNamedTokens is §4.3 point 3: every grid/count/callsign-shaped number or token the claim's
-// text states (outside the join clause, which point 4 governs separately) must appear verbatim,
-// case-insensitively, in a cited observation's raw payload bytes.
+// checkNamedTokens is §4.3 point 3: every grid/count/callsign/decimal/time-shaped number the
+// claim's text states (outside the join clause, which point 4 governs separately) must match a
+// NUMBER a cited observation's raw payload actually states — compared numerically (numtoken.go),
+// not as a text fragment (phase-6 round-4 Fix 1: text-fragment matching used to split a decimal
+// like "51.00054" at its own decimal point and refuse the fractional remainder on its own).
+// Short (1-2 digit) counts are skipped here — see checkShortCounts, which applies to
+// model-drafted kinds only.
 func checkNamedTokens(p obs.InsightPayload, cited []obs.Observation) CheckResult {
 	text := joinClauseRe.ReplaceAllString(p.Text, "")
+	claimTokens := ExtractNumTokens(text)
 
-	var evidenceBlob strings.Builder
-	for _, o := range cited {
-		evidenceBlob.Write(o.Payload)
-		evidenceBlob.WriteByte('\n')
-	}
-	haystack := strings.ToLower(evidenceBlob.String())
+	evidenceText := evidencePayloadBlob(cited)
+	evidenceTokens := ExtractNumTokens(evidenceText)
+	lowerEvidence := strings.ToLower(evidenceText)
 
-	var tokens []string
-	tokens = append(tokens, gridOrCountRe.FindAllString(text, -1)...)
-	tokens = append(tokens, countWordRe.FindAllString(text, -1)...)
-	tokens = append(tokens, callsignLikeRe.FindAllString(text, -1)...)
-
-	for _, tok := range tokens {
-		if !strings.Contains(haystack, strings.ToLower(tok)) {
-			return unknown(fmt.Sprintf("claim names %q, which does not appear in any cited observation's payload (§4.3 point 3)", tok))
+	for _, tok := range claimTokens {
+		if tok.Short {
+			continue
+		}
+		if !TokenMatchesEvidence(tok, evidenceTokens, lowerEvidence) {
+			return unknown(fmt.Sprintf("claim names %q, which does not match any corresponding number in a cited observation's payload (§4.3 point 3)", tok.Text))
 		}
 	}
 	return CheckResult{OK: true}
 }
 
-// shortCountRe finds a bare 1-2 digit numeral — REVIEW.md Finding 5: gridOrCountRe's {3,} floor
-// left a 1-2 digit personnel/vehicle count (far more natural English than spelling it out)
-// invisible to §4.3 point 3 entirely. Kept separate from gridOrCountRe, rather than just dropping
-// its floor, because this one is applied ONLY to model-drafted kinds — see checkShortCounts.
-var shortCountRe = regexp.MustCompile(`\b\d{1,2}\b`)
-
 // checkShortCounts is the Finding-5 fix, called only for obs.InsightAskClaim/InsightReportClaim
 // (see EvidenceCheck): every 1-2 digit numeral the claim's text states, outside the join clause,
-// must also appear in a cited observation's raw payload bytes — the same rule checkNamedTokens
-// already applies to grids/callsigns/3+-digit numbers and spelled-out counts, extended down to
-// short numerals for free-drafted claims only.
+// must numerically match a count a cited observation's raw payload actually states — the same
+// rule checkNamedTokens already applies to grids/callsigns/decimals/spelled-out counts, extended
+// down to short numerals for free-drafted claims only.
 func checkShortCounts(p obs.InsightPayload, cited []obs.Observation) CheckResult {
 	text := joinClauseRe.ReplaceAllString(p.Text, "")
+	claimTokens := ExtractNumTokens(text)
 
-	var evidenceBlob strings.Builder
-	for _, o := range cited {
-		evidenceBlob.Write(o.Payload)
-		evidenceBlob.WriteByte('\n')
-	}
-	haystack := strings.ToLower(evidenceBlob.String())
+	evidenceText := evidencePayloadBlob(cited)
+	evidenceTokens := ExtractNumTokens(evidenceText)
+	lowerEvidence := strings.ToLower(evidenceText)
 
-	for _, tok := range shortCountRe.FindAllString(text, -1) {
-		if !strings.Contains(haystack, tok) {
-			return unknown(fmt.Sprintf("claim names %q, which does not appear in any cited observation's payload (§4.3 point 3, short count)", tok))
+	for _, tok := range claimTokens {
+		if !tok.Short {
+			continue
+		}
+		if !TokenMatchesEvidence(tok, evidenceTokens, lowerEvidence) {
+			return unknown(fmt.Sprintf("claim names %q, which does not match any corresponding number in a cited observation's payload (§4.3 point 3, short count)", tok.Text))
 		}
 	}
 	return CheckResult{OK: true}
