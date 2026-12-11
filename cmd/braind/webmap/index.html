@@ -26,6 +26,21 @@
   #insights-panel .insight .class-computed { color: #6fb3dc; }
   #insights-panel .insight .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 4px; }
   #insights-panel .insight img { max-width: 280px; display: block; margin-top: 6px; border: 1px solid #243034; }
+
+  #analyst-panel { position: absolute; top: 40px; left: 10px; width: 420px; max-height: 70vh; overflow-y: auto;
+             background: #11181a; border: 1px solid #243034; border-radius: 4px; padding: 8px 10px;
+             z-index: 4; font-size: 12px; }
+  #analyst-panel .row { display: flex; gap: 6px; margin-bottom: 6px; }
+  #analyst-panel input[type=text] { flex: 1; background: #0b0f10; color: #d7e0e0; border: 1px solid #243034;
+             border-radius: 3px; padding: 5px 6px; font-size: 12px; }
+  #analyst-panel button { background: #1c2a2e; color: #d7e0e0; border: 1px solid #243034; border-radius: 3px;
+             padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  #analyst-panel button:hover { background: #243034; }
+  #analyst-panel .line { padding: 6px 0; border-bottom: 1px solid #1c2a2e; }
+  #analyst-panel .line.unknown { color: #e0888a; font-style: italic; }
+  #analyst-panel .line .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 2px; }
+  #analyst-panel .section-label { color: #8fb; font-size: 10px; text-transform: uppercase; margin-top: 8px; }
+  #analyst-panel .meta { color: #7a8a8a; font-size: 10px; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -35,6 +50,14 @@
 <div id="voice-panel"></div>
 <div id="track-panel"></div>
 <div id="insights-panel"></div>
+<div id="analyst-panel">
+  <div class="row">
+    <input type="text" id="ask-input" placeholder="Ask about the op…">
+    <button id="ask-button">Ask</button>
+    <button id="sitrep-button">SITREP</button>
+  </div>
+  <div id="analyst-result"></div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

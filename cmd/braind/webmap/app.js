@@ -271,5 +271,71 @@ function renderStatus(s) {
   document.getElementById('status').innerHTML = parts.join('') || 'no doors configured';
 }
 
+// --- Phase 6: Ask box + SITREP button (brief item 5) ---
+// Every value rendered below is plain data from /v1/ask or /v1/report, escaped with the SAME
+// escapeHTML() every other panel on this page already uses — never raw HTML from the server, and
+// an UNKNOWN line is styled distinctly (`.line.unknown`) so it is never mistaken for a cited
+// answer at a glance.
+
+function renderLines(lines) {
+  if (!lines || lines.length === 0) {
+    return '<div class="line unknown">UNKNOWN (nothing retrieved)</div>';
+  }
+  return lines.map(l => {
+    if (l.unknown) {
+      return `<div class="line unknown">UNKNOWN${l.failed_check ? ' — ' + escapeHTML(l.failed_check) : ''}</div>`;
+    }
+    const cites = (l.cited_evidence_ids || []).map(escapeHTML).join(', ');
+    return `<div class="line">${escapeHTML(l.text)}` +
+      `<div class="evidence">${escapeHTML(l.class || '')} · cites: ${cites}</div></div>`;
+  }).join('');
+}
+
+async function postJSON(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`${res.status}: ${text}`);
+  }
+  return res.json();
+}
+
+async function runAsk() {
+  const input = document.getElementById('ask-input');
+  const out = document.getElementById('analyst-result');
+  const question = input.value.trim();
+  if (!question) return;
+  out.innerHTML = '<div class="meta">asking…</div>';
+  try {
+    const res = await postJSON('/v1/ask', { question });
+    let html = renderLines(res.lines);
+    html += `<div class="meta">considered ${res.observations_considered || 0} observation(s)` +
+      (res.matched_terms && res.matched_terms.length ? `; matched: ${res.matched_terms.map(escapeHTML).join(', ')}` : '') +
+      (res.truncated ? ' · retrieval truncated' : '') + '</div>';
+    out.innerHTML = html;
+  } catch (e) {
+    out.innerHTML = `<div class="meta">brain could not answer: ${escapeHTML(String(e))}</div>`;
+  }
+}
+
+async function runSITREP() {
+  const out = document.getElementById('analyst-result');
+  out.innerHTML = '<div class="meta">drafting SITREP…</div>';
+  try {
+    const res = await postJSON('/v1/report', { kind: 'sitrep' });
+    let html = (res.sections || []).map(sec =>
+      `<div class="section-label">${escapeHTML(sec.label)}</div>${renderLines(sec.lines)}`
+    ).join('');
+    html += `<div class="meta">${res.truncated ? 'retrieval truncated' : ''}</div>`;
+    out.innerHTML = html;
+  } catch (e) {
+    out.innerHTML = `<div class="meta">brain could not draft a SITREP: ${escapeHTML(String(e))}</div>`;
+  }
+}
+
+document.getElementById('ask-button').addEventListener('click', runAsk);
+document.getElementById('ask-input').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') runAsk(); });
+document.getElementById('sitrep-button').addEventListener('click', runSITREP);
+
 tick();
 setInterval(tick, 2000);
