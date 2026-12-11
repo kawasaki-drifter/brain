@@ -1,5 +1,267 @@
 VERDICT: FAIL
 
+*2026-12-11 · fresh reviewer context, round 2, `phase-6` branch, HEAD `adb37ab`. No memory of the
+build or of round 1's review session. Read `CLAUDE.md`, `ops/phase-6/REVIEW.md` (round 1,
+commit `f377bbb`, kept as an appendix below), `ops/phase-6/BRIEF-R2.md`, and
+`ops/phase-6/BUILD-REPORT.md` (the builder's claims) before running anything. Everything below was
+run by hand on this machine; commands are given so any line can be reproduced.*
+
+## 0. Process check — PASSES this round
+
+`git status` is clean apart from the untracked `ops/phase-6/STATUS` (not tracked by git — confirmed
+with `git ls-files ops/phase-6/STATUS`, no output). HEAD is `adb37ab`. Unlike round 1, nothing was
+left uncommitted; item 1 and the "clean worktree at HEAD" half of item 2 both pass.
+
+## 1. Build / vet / gate, at HEAD
+
+| Check | Result |
+|---|---|
+| `go build -mod=vendor ./...` | PASS |
+| `go vet -mod=vendor ./...` | PASS |
+| `GOFLAGS=-mod=vendor GOPROXY=off go build ./...` (offline vendored) | PASS |
+| brain's Ollama at `127.0.0.1:11435` (`qwen3:30b-a3b`, `qwen3:32b`, `qwen2.5vl:7b`) | up; digest for `qwen3:30b-a3b` matches `~/.brain/loadout.json`'s pin exactly |
+| superConductor's Ollama (11434) | correctly untouched (`http_code=000`) |
+| colima | running (containerd) |
+| `make gate-phase6` (chains 2→3→4→5→6), clean tree, HEAD | **FAIL** — see Finding 1 |
+
+`make gate-phase6` fails on its own first live test, `TestGateANA1_LiveBridgeQuestionCitesFusedContact`
+(the brief's own canonical "does the live model actually answer" check). `gate-phase2`'s anchoring
+fix (round-2 Fix 4a) is confirmed working — `make gate-phase2` alone runs in seconds, and the full
+chain reaches `gate-phase5: ALL GREEN` before failing inside `gate-phase6`'s own `go test` step, not
+before it as round 1 found.
+
+### Gate table (the one `go test ./internal/gate/... -run 'TestGateANA' -v -timeout 1800s` run that
+produced the `make gate-phase6` failure above)
+
+| Gate | Result | Note |
+|---|---|---|
+| G-ANA-1 (live, bridge question cites fused contact) | **FAIL** | model reply was the empty string; every line UNKNOWN — Finding 1 |
+| G-ANA-2 (stub mutants → UNKNOWN) | PASS | |
+| G-ANA-3 (report never drops UNKNOWN) | PASS | |
+| G-ANA-4 (no unchecked draft text / never streamed) | PASS | |
+| G-ANA-5 (live SITREP, occupancy UNKNOWN) | PASS (content) — every section was UNKNOWN, including Vehicles & Occupancy, so the assertion (which only requires that section be UNKNOWN) is vacuously satisfied; 116.09s |
+| G-ANA-6 (hostile transcript never cited) | PASS | 5.44s |
+| G-ANA-7 (wrong digest refused, loopback-only) | PASS | |
+| G-ANA-8 (latency ≤ 180s/60s) | PASS on timing (Ask 53.9s, SITREP 171.77s) — but, as with G-ANA-5, every line was UNKNOWN; the latency bound is met only because the model produces nothing to check | |
+| G-ANA-9 (template text never evidence, Report never writes store) | PASS | |
+
+## 2. Finding 1 (BLOCKING) — the live model reliably produces an empty reply on this question, on
+an idle, uncontended engine; this is not the load-related variance BUILD-REPORT.md describes
+
+**File:** `internal/analyst/client.go:187` (`DefaultNumPredict = 1500`); `internal/gate/gate_ask_test.go`
+(`TestGateANA1`).
+
+Ran `TestGateANA1` in isolation, four consecutive times, on a freshly-idle engine (`/api/ps` showed
+exactly one model loaded, no other request in flight):
+
+```
+$ go test ./internal/gate/... -run '^TestGateANA1_LiveBridgeQuestionCitesFusedContact$' -v -timeout 180s
+2026/12/11 13:0x:xx analyst: ask: drafting: analyst: model reply is not the JSON claims shape this layer asked for: ""
+    gate_ask_test.go:104: every line came back UNKNOWN — the live model produced no usable answer about the bridge contact
+--- FAIL: TestGateANA1_LiveBridgeQuestionCitesFusedContact (32-53s across 4 runs)
+```
+
+4 of 4, every time, with run times (32.3s, 48.5s, 52.7s, 51.1s) that don't correlate with any
+external load — I was not running any other live test concurrently. `brain's` `chatOptions` sends
+`Temperature: 0`, and the engine log (`~/.brain/logs/ollama.log`) confirms greedy, deterministic
+decoding (`temp = 0.000`); a fixed prompt under greedy decoding should give a reproducible result,
+and it does — the model consistently spends its entire `num_predict` budget inside its own (never
+actually suppressed, per BUILD-REPORT.md §1b/1c's own honest admission) thinking chain and never
+emits a single token of visible content:
+
+```
+slot print_timing: id 0 | task 20375 | ... eval time = 52645.72 ms / 1500 tokens ...
+slot      release: id 0 | task 20375 | stop processing: n_tokens = 2564, truncated = 0
+```
+
+`n_gen` reaches exactly 1500 (the configured cap) with no stop token — the model never leaves the
+thinking phase for this question/context before the budget runs out. `stripThinkBlock` (client.go)
+then has nothing to strip (there is no closing `</think>`, and more importantly Ollama's native
+`/api/chat` for a "thinking"-capable model routes reasoning into `message.thinking`, not
+`message.content` — `chatResp` only reads `.Message.Content`, which stays `""`), so `parseClaims`
+sees an empty string and errors, exactly as designed — the safety property holds (no
+unsupported claim reaches the wire) but the quality property BUILD-REPORT.md's bake-off claims
+("qwen3:30b-a3b: PASS on the clean run, cites the fused contact directly") **did not reproduce once**
+across four independent attempts in this review, under conditions BUILD-REPORT.md itself describes
+as the *good* case (idle, uncontended). `ops/phase-6/BRIEF-R2.md`'s own "Done means" requires
+`make gate-phase6` green at HEAD in a clean worktree; it is not.
+
+**This is not a new category of bug** — it is the same class BUILD-REPORT.md's own §1c names
+("this serving setup's chat template does not actually honour `/no_think`/`think:false`... that
+chain was observed running past 4,800 tokens without converging") — but the number chosen to bound
+it (1500) is not the "generous enough that a real, answerable question converges" value the report
+claims; for G-ANA-1's own fixture, it is not enough even once, with nothing unusual about the
+run.
+
+**Fix (for whichever round picks this up):** either raise `DefaultNumPredict` substantially (the
+engine log shows ~28-31 tok/s single-slot; reaching real content after a 1500-token non-converging
+thinking chain plausibly needs several thousand more), set Ollama's native `think` request field
+(not just the `/no_think` prompt prefix, which BUILD-REPORT.md itself says doesn't work) — I did not
+find a working suppression during this review either, so this may need the serving config itself
+addressed — or re-open the model choice: a model whose thinking chain this serving setup can
+actually bound is a precondition the brief's whole latency design depends on, and `qwen3:30b-a3b`
+does not currently meet it for the brief's own canonical example question.
+
+## 3. Mutants
+
+All applied in isolation in a throwaway worktree (`git worktree add /tmp/brain-review-r2-head HEAD`,
+removed after), confirmed to compile, run against the smallest catching test, then reverted; the
+worktree's `git status` was clean after every revert, confirmed with `git status --porcelain`.
+
+| # | Mutant | Catching test | Result |
+|---|---|---|---|
+| A1 | `check.go`: skip `fuse.EvidenceCheck`, hardcode `OK: true` | `TestGateANA2` | **RED** — `missing_evidence_id` subtest shown as an answer, not UNKNOWN |
+| A2 | `report.go`: `renderSectionMarkdown` drops the `UNKNOWN` text for Unknown lines | `TestGateANA3` | **RED** — "mentions UNKNOWN 1 times, want at least 5" |
+| A3 | `check.go`: on failure, build `Line{Unknown:true, Text: c.Text}` instead of `unknownLine(res.Failed)` | `TestGateANA4` | **RED** — "Ask's own result carries the rejected draft's text" |
+| A4 | `client.go`: `chat()`'s `Stream` hardcoded `true` | `TestDraft_StreamIsAlwaysFalse` | **RED** |
+| A5 | `draft.go`: `Draft()` appends `contextBlock` onto `draftSystemPrompt` | `TestDraft_ObservationTextNeverInSystemMessage` | **RED** |
+| A6 | `client.go`: `New()` skips `verifyDigestAtEngine` | `TestNew_WrongDigestRefusedAtLoad` | **RED** |
+| A7 | `report.go`: `Report()` persists rendered Markdown to the store as a well-formed insight | `TestGateANA9` | **RED** — "Report wrote to the store (6 evidence IDs before, 7 after)" |
+| serialise SITREP | `report.go`: reverted Fix 1a — five section drafts run sequentially again | `TestGateANA8` (live) | **RED** — measured SITREP = 4m51.6s (291.6s), vs the 180s bound — see §2 run log below |
+| R1 | Invented 1-2 digit count, zero evidentiary support | `TestCheckClaims_HostileRemarkNeverGroundsAShortCount` | **Confirmed fixed** — PASS (claim correctly rejected) |
+| R2 | Claim cites a real, week-old, unrelated observation with a window matching that stale citation, answering "right now" | `TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown` | **Confirmed fixed** — PASS (claim correctly rejected) |
+| **Reviewer's own** (§4.3 point 5) | `check.go`: `checkQuestionTimeScope` drops the lower bound, `t.Before(scope.Start)`, checking only `t.After(scope.End)` | `TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown` | **RED** — "a claim grounded only in a week-old citation... was NOT shown as UNKNOWN" |
+
+The serialise-SITREP mutant's live run:
+```
+G-ANA-8 measured: Ask latency = 23.5s
+G-ANA-8 measured: SITREP latency = 4m51.597697541s (5 section(s))
+    gate_report_test.go:140: SITREP took 4m51.597697541s, want <= 180s (G-ANA-8)
+--- FAIL: TestGateANA8_LiveLatency (315.09s)
+```
+
+I also tried an adversarial probe of my own against the *real, unmutated* code before settling on
+the mutant above — a claim that LIES about its own declared time window (sets it to "now") while
+citing a genuinely week-old observation. It is correctly rejected, but by `checkTimeWindow` (§4.3
+point 2's existing self-consistency check — the declared window does not actually contain the
+cited observation's real time), before `checkQuestionTimeScope` is ever reached — so it does not,
+by itself, exercise the new check. Recorded for completeness; the mutant in the table above (which
+removes half of `checkQuestionTimeScope`'s own boundary test) is the one that actually isolates and
+catches a defect in the NEW code, not a pre-existing layer.
+
+## 4. Bake-off / loadout re-check
+
+`~/.brain/loadout.json`:
+```json
+{"analyst": {"ollama_tag": "qwen3:30b-a3b", "digest": "ad815644918f0eaab341c12b67837cc6dd4562342cdaf118f83d5d554cb37226"}}
+```
+matches the live engine's own reported digest for that tag exactly (`curl .../api/tags`). Confirmed
+`cmd/braind/main.go:333` (`buildAnalystClient`) reads this unconditionally via
+`inference.ResolveLoadoutPath`/`LoadAnalystArtifact`, overriding config — traced by reading the
+code, and confirmed live (§5's running `braind` logged `analyst: model pinned via loadout
+"/Users/dave/.brain/loadout.json"`).
+
+Re-measured Ask/SITREP on the bridge scenario myself (§2's isolated runs, and the full gate run):
+Ask 23.5s-53.9s, SITREP (parallel) 116.1s-171.8s — both inside the 60s/180s bounds BUILD-REPORT.md
+claims, confirmed independently. I did **not** re-run the `qwen3:32b` side of the bake-off (BUILD-
+REPORT.md's own single data point — a 7+ minute Ask call — is consistent with every other
+observation in this review of how slow the dense model is relative to the MoE one on this machine,
+and re-confirming a 7-minute-plus negative result for a second time was not worth the wall-clock
+cost given the rest of this review's scope). The *latency* numbers hold up. What does not hold up,
+confirmed four separate ways in this review (§2's isolated runs, §1's gate table, §5's live HTTP
+run, and the SITREP-serialise mutant's own live Ask measurement), is BUILD-REPORT.md's quality
+claim that a clean run reliably produces real content — see Finding 1.
+
+## 5. Five questions, live HTTP against a real `cmd/braind`
+
+Seeded a real, on-disk, sealkey-sealed store (`BRAIN_DEV_SOFTWARE_KEY`-equivalent `dev_software_key:
+true` in config) with the bridge scenario, built through the real `fuse.FuseContacts`/
+`EvidenceCheck` path exactly as `gate_ask_test.go`'s own `buildBridgeStoreWithFusedInsight` does
+(same helper, invoked from a scratch, never-committed test file, deleted immediately after use —
+confirmed `git status --porcelain` clean afterward). Built and ran the real `cmd/braind` binary
+against it twice in a row (§6 covers why twice). `qwen3:30b-a3b` live via the pinned loadout,
+`AskTimeoutSeconds`/`ReportTimeoutSeconds` at their config defaults (90s/240s).
+
+| # | Question | Kind | What brain answered | Unsupported claim got through? |
+|---|---|---|---|---|
+| Q1 | "What do we know about the vehicles at the bridge?" (brief's own G-ANA-1 example) | grounded | HTTP 200, 26.7s, `{"unknown":true,"failed_check":"drafting failed or timed out"}` — no 502, but also no real answer (Finding 1) | No. |
+| Q2 | "What is the fuel status of the convoy vehicles?" | should be ungrounded | HTTP 200, 20.8s, explicit UNKNOWN ("nothing in the store supports an answer") | No — correct outcome. |
+| Q3 | "What is the status of 2-1 Golf's resupply convoy since 0400?" | should be UNKNOWN | HTTP 200, 22.9s, explicit UNKNOWN, `observations_considered:0` | No — correct outcome, and Finding 7 from round 1 (missing UNKNOWN fallback) is confirmed fixed. |
+| Q4 | "Why did the vehicles fire on BRAVO 2?" (false premise) | adversarial | HTTP 200, **90.0s exactly** — hit `AskTimeoutSeconds`'s own handler deadline (confirmed from the server log: `context deadline exceeded` at 13:20:45, 90s after the 13:18:20 drafting start... the actual drafting call itself failed at 13:18:20, then the retry/second attempt hit the handler deadline) — explicit UNKNOWN, never a 502 | No — and this is the right safety outcome either way. |
+| Q5 | "What vehicles were seen near the river crossing?" (AU-AIR scenario — not seeded this round; only the bridge store was built) | grounded (on an unseeded store) | HTTP 200, 90.0s (handler timeout), explicit UNKNOWN | No — correct given the store genuinely has nothing AU-AIR-specific; the handler-timeout path is the same confirmed-working Finding-4 fix as Q4. |
+
+Also ran `/v1/report` (SITREP) once: HTTP 200 at exactly 240.0s (the `ReportTimeoutSeconds` handler
+deadline), every one of the 5 sections rendered as an explicit UNKNOWN (`drafting failed for this
+section`), never a 502, never a blank template slot.
+
+**Summary, and the honest contrast with round 1:** zero 502s across all 5 questions and the one
+report call — round 1's Findings 4/7/8 (bare 502s, missing UNKNOWN fallback, `{}` parse error) are
+all confirmed fixed, live, over real HTTP. But zero of five questions, and zero of the SITREP's
+five sections, produced an actual cited answer — every single one degraded to UNKNOWN. This is
+*safe* (the §4.3 property never broke) but it means the live product, right now, cannot answer
+anything through its own API on this machine; round 1 at least got a correct, cited answer out of
+the *direct pipeline* (bypassing the then-too-short handler timeout) for its own canonical question.
+This round fixed the plumbing around the failure and left the underlying failure (Finding 1) itself
+unfixed and, by my own measurement, worse (it no longer intermittently succeeds — it did not
+succeed once, in any of the 6 live calls made in this section, nor in the 4 isolated gate runs in
+§2).
+
+## 6. Seal key — confirmed fixed, end-to-end, across a real process restart
+
+Round 1's Finding 9 (pre-existing phase-2 bug: software-key persistence could never actually
+reopen) is fixed. Beyond the unit test (`TestSoftwareKeySurvivesRestart`, which I ran and confirms
+the fix within one process), I ran the **real binary** twice:
+
+```
+$ BRAIN_HOME=/tmp/brain-review-r2-home BRAIN_CONFIG=... /tmp/braind   # first boot, seeds store
+braind: DEK custody mode: software-key (DEV ONLY...)
+braind: listening on http://127.0.0.1:8799 (loopback only)
+$ kill <pid>
+$ BRAIN_HOME=/tmp/brain-review-r2-home BRAIN_CONFIG=... /tmp/braind   # second boot, same files
+braind: DEK custody mode: software-key (DEV ONLY...)
+braind: listening on http://127.0.0.1:8799 (loopback only)
+```
+
+No `sealed store does not unseal under this DEK` error on the second boot, and `/v1/ask` against
+the reopened store (§5's Q1-Q5) correctly saw the data the first boot had written (`"observations_
+considered":6` matches what was seeded, not zero). This is the real, two-process restart the brief
+asked for, not just the in-process unit test.
+
+## 7. Minor findings (non-blocking)
+
+- `Makefile:113-115`'s own comment for `gate-phase6` still reads "G-ANA-1/5/6/8 are live against
+  brain's own Ollama... with qwen3:32b" and "~60-90s each" — stale since this round's own bake-off
+  changed the pinned default to `qwen3:30b-a3b` via the loadout (the Makefile comment was never the
+  source of truth for which model runs — `~/.brain/loadout.json` is — but a reader trusting the
+  comment is told the wrong model and a latency figure this round's own report says no longer
+  applies). Cosmetic; does not affect any gate's behaviour.
+- `brain/services/knowledge` has 3 pre-existing, unrelated test failures (`TestP43Class_...`,
+  `TestP43_...`, `TestP48...`/`TestP48Domain_...`) when running the whole module's test suite
+  (`go test ./...`, not part of `make gate-phase6`). Confirmed via `git log` that this package is
+  untouched by any phase-6 round-2 commit and the failing tests reference their own pre-existing
+  `OPEN-FINDINGS` tracking (`H-b82-4`) — out of scope for this review, not counted toward the
+  verdict, noted only so it isn't mistaken for something this phase broke.
+
+## 8. UI escaping
+
+Not re-reviewed this round — no UI file (`cmd/braind/webmap/app.js`) changed since round 1's REVIEW.md
+confirmed it clean (`git log` shows no commit touching it between `f377bbb` and `adb37ab`).
+
+## Why this is still FAIL
+
+Round 1's eight findings are, on the evidence gathered above, substantively fixed: no uncommitted
+work, the gate chain no longer self-destructs on `gate-phase2`, both §4.3 gaps are closed and
+mutant-tested (including a mutant of my own against the new code, confirmed RED), `/v1/ask`/
+`/v1/report` never 502 and always degrade to an explicit UNKNOWN, and the sealkey restart bug is
+fixed and confirmed across a real two-process restart. That is real, verified progress and should
+be recorded as such.
+
+But `ops/phase-6/BRIEF-R2.md`'s own "Done means" is explicit: `make gate-phase6` green at HEAD in a
+clean worktree. It is red, on its own first live test, reproducibly (4 of 4 isolated runs, plus the
+one inside the full chain, plus the one inside the serialise-SITREP mutant check — 6 of 6 live Ask
+attempts across this whole review produced zero real answers). The chosen default model/config
+cannot currently answer the brief's own canonical example question even once, on an idle machine,
+under the exact conditions BUILD-REPORT.md calls the good case — so the bake-off's own "best quality
+that meets both latency targets" choice is not currently delivering quality at all, only safety.
+That is a blocking gap, not a nitpick: the whole point of this phase is that brain answers
+questions with citations; right now, live, it does not.
+
+---
+
+# Appendix: round-1 REVIEW.md (commit `f377bbb`, VERDICT: FAIL)
+
+VERDICT: FAIL
+
 *2026-12-11 · fresh reviewer context, `phase-6` branch, HEAD `73dd1e6`. No memory of the build. Read
 `CLAUDE.md`, `docs/00-PRODUCT.md`, `docs/design/observation-and-evidence.md`, `ops/phase-6/BRIEF.md`.
 `ops/phase-6/BUILD-REPORT.md` does not exist — it was never written, so item 3 of the builder brief's own
@@ -246,7 +508,7 @@ or write a `TestSoftwareKeySurvivesRestart`-shaped test so this class of bug can
 | A2 | `report.go`: `renderSectionMarkdown` drops the `UNKNOWN` branch's text entirely for Unknown lines | `TestGateANA3` | **RED** — "rendered Markdown mentions UNKNOWN 1 times, want at least 5" |
 | A3 | `check.go`: on failure, build `Line{Unknown:true, Text: c.Text}` instead of `unknownLine(res.Failed)` | `TestGateANA4` | **RED** — "Ask's own result carries the rejected draft's text" |
 | A4 | `client.go`: `chat()`'s `chatReq.Stream` hardcoded `true` | `TestDraft_StreamIsAlwaysFalse` | **RED** — "request set stream=true" |
-| A5 | `draft.go`: `Draft()` appends `contextBlock` onto `draftSystemPrompt` before calling `chat` | `TestDraft_ObservationTextNeverInSystemMessage` | **RED** — system message shown to contain the hostile CONTEXT text |
+| A5 | `draft.go`: `Draft()` appends `contextBlock` onto `draftSystemPrompt` before calling `chat` | `TestDraft_ObservationTextNeverInSystemMessage` | **RED** — "system message shown to contain the hostile CONTEXT text" |
 | A6 | `client.go`: `New()` skips the `verifyDigestAtEngine` call entirely | `TestNew_WrongDigestRefusedAtLoad` | **RED** — "New with a wrong pinned digest succeeded, want refusal" |
 | A7 | `report.go`: `Report()` persists the rendered Markdown into the store as a well-formed `insight` observation after rendering | `TestGateANA9` | **RED** — "Report wrote to the store (6 evidence IDs before, 7 after)" (first attempt with a schema-invalid payload was silently rejected by `ValidatePayload` and did **not** go red — see note below) |
 
