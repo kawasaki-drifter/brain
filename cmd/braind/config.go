@@ -83,9 +83,8 @@ type Config struct {
 	// overrides AnalystModel/AnalystDigest below exactly the way it already overrides the VLM's.
 	Analyst struct {
 		Endpoint          string `json:"endpoint"` // default "http://127.0.0.1:11435"
-		Model             string `json:"model"`    // e.g. "qwen3:32b"; "" disables /v1/ask and /v1/report
+		Model             string `json:"model"`    // e.g. "qwen3:30b-a3b-instruct-2507-q4_K_M"; "" disables /v1/ask and /v1/report
 		Digest            string `json:"digest"`   // informational unless the loadout overrides it
-		Thinking          bool   `json:"thinking"` // qwen3 thinking mode — see BUILD-REPORT.md's measurement
 		RetrievalMaxObs   int    `json:"retrieval_max_observations"`
 		RetrievalMaxChars int    `json:"retrieval_max_chars"`
 		MissionID         string `json:"mission_id"` // stamped on rendered reports; defaults to Config.MissionID

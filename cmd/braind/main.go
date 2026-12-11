@@ -343,7 +343,7 @@ func buildAnalystClient(cfg Config) *analyst.Client {
 	if model == "" {
 		return nil
 	}
-	c, err := analyst.New(cfg.Analyst.Endpoint, model, digest, cfg.Analyst.Thinking)
+	c, err := analyst.New(cfg.Analyst.Endpoint, model, digest)
 	if err != nil {
 		log.Printf("braind: analyst: client: %v (/v1/ask and /v1/report disabled)", err)
 		return nil

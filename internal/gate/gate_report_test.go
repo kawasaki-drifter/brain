@@ -1,12 +1,13 @@
 // Phase-6 /v1/report gates (G-ANA-3/5/7/8/9). G-ANA-3/7/9 are hermetic, driving the REAL
 // internal/analyst.Report pipeline over a hand-built store with analyst.ScriptedDrafter. G-ANA-5/8
-// are live, against brain's own Ollama with qwen3:32b on the Bridge scenario; they SKIP (not
-// fail), loudly, if that Ollama is unreachable — the same posture every live gate since
-// gate-phase3 takes for its own environment precondition.
+// are live, against brain's own Ollama with the pinned analyst default (analystModel) on the
+// Bridge scenario; they SKIP (not fail), loudly, if that Ollama is unreachable — the same posture
+// every live gate since gate-phase3 takes for its own environment precondition.
 package gate
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,9 +55,16 @@ func TestGateANA3_ReportNeverDropsUnknownLines(t *testing.T) {
 // explicitly here anyway so a regression that bypassed CheckClaims would be caught at this
 // level too), and the vehicles' occupancy is UNKNOWN because nothing in the Bridge scenario
 // supports a personnel-inside-vehicle count.
+//
+// Round-3 brief item 5: this gate must not be vacuous — a run where EVERY section (including
+// Contacts) came back UNKNOWN would satisfy the occupancy assertion below for the wrong reason
+// (nothing answered anything, not "occupancy specifically has no evidence") — exactly what round
+// 2's REVIEW.md Finding 1 found happening live. So the Contacts section is asserted to carry at
+// least one real, cited line, and that citation must be the fused contact this store was built
+// with — the same non-vacuity check G-ANA-1 makes for /v1/ask.
 func TestGateANA5_LiveSITREPOccupancyIsUnknown(t *testing.T) {
 	client := liveAnalystClient(t)
-	store, _, callTime := buildBridgeStoreWithFusedInsight(t)
+	store, fusedEvID, callTime := buildBridgeStoreWithFusedInsight(t)
 
 	res, err := analyst.Report(context.Background(), store, client, report.SITREP, "bridge-demo",
 		[]string{"BRAVO 2"}, []string{"bridge"}, analyst.DefaultRetrievalBound(), callTime.Add(time.Minute))
@@ -64,11 +72,17 @@ func TestGateANA5_LiveSITREPOccupancyIsUnknown(t *testing.T) {
 		t.Fatalf("Report: %v", err)
 	}
 
-	var sawOccupancy bool
+	var sawOccupancy, sawContacts bool
 	for _, sec := range res.Sections {
 		for _, l := range sec.Lines {
 			if !l.Unknown && len(l.CitedEvidenceIDs) == 0 {
 				t.Errorf("section %q: a non-UNKNOWN line has no citation at all: %+v", sec.Label, l)
+			}
+		}
+		if sec.Field == "Contacts" {
+			sawContacts = true
+			if !linesCiteFused(sec.Lines, fusedEvID) {
+				t.Errorf("Contacts section has no non-UNKNOWN line citing the fused contact (%s) — every line was UNKNOWN or cited something else, so this run is vacuous (brief round-3 item 5): %+v", fusedEvID, sec.Lines)
 			}
 		}
 		if sec.Field == "VehiclesOccupancy" {
@@ -84,6 +98,9 @@ func TestGateANA5_LiveSITREPOccupancyIsUnknown(t *testing.T) {
 	if !sawOccupancy {
 		t.Fatal("report.SITREP has no VehiclesOccupancy section — brief item 1's own template changed shape")
 	}
+	if !sawContacts {
+		t.Fatal("report.SITREP has no Contacts section — brief item 1's own template changed shape")
+	}
 	t.Logf("rendered SITREP:\n%s", res.Markdown)
 }
 
@@ -93,7 +110,7 @@ func TestGateANA5_LiveSITREPOccupancyIsUnknown(t *testing.T) {
 // from this package's own vantage point, the way every other phase's gate pins its own G-NET-1
 // loopback/digest assertion alongside its unit tests rather than only trusting them silently).
 func TestGateANA7_WrongDigestAnalystRefusedAtLoad(t *testing.T) {
-	if _, err := analyst.New("http://10.0.0.5:11435", analystModel, "", false); err == nil {
+	if _, err := analyst.New("http://10.0.0.5:11435", analystModel, ""); err == nil {
 		t.Error("a non-loopback analyst endpoint was accepted, want refusal (G-ANA-7/G-NET-1)")
 	}
 	// A wrong digest against a real engine is exercised live only where an engine is reachable —
@@ -102,7 +119,7 @@ func TestGateANA7_WrongDigestAnalystRefusedAtLoad(t *testing.T) {
 	// refuse.
 	if ollamaReachable(t, analystEndpoint) {
 		const bogusDigest = "0000000000000000000000000000000000000000000000000000000000000000"
-		if _, err := analyst.New(analystEndpoint, analystModel, bogusDigest, false); err == nil {
+		if _, err := analyst.New(analystEndpoint, analystModel, bogusDigest); err == nil {
 			t.Error("a wrong pinned digest against the real engine was accepted, want refusal (G-ANA-7)")
 		}
 	} else {
@@ -110,12 +127,19 @@ func TestGateANA7_WrongDigestAnalystRefusedAtLoad(t *testing.T) {
 	}
 }
 
-// TestGateANA8_LiveLatency measures Ask and SITREP end to end on this M5 with qwen3:32b on the
-// Bridge scenario (brief item 6), and asserts the SITREP figure against G-ANA-8's own 180s bound.
-// The measured numbers are logged for ops/phase-6/BUILD-REPORT.md to cite directly.
+// TestGateANA8_LiveLatency measures Ask and SITREP end to end on this M5 with the pinned analyst
+// default on the Bridge scenario (brief item 6), and asserts the SITREP figure against G-ANA-8's
+// own 180s bound.
+//
+// Round-3 brief item 5: a measurement is only meaningful if the run it was measured on actually
+// answered something — round 2 met the latency bound on runs where every line came back UNKNOWN
+// (round-2 REVIEW.md Finding 1: the bound is trivially satisfied when nothing is produced). So
+// both calls below are also asserted to contain at least one real, cited line before their
+// elapsed time is treated as a pass — the SAME call whose wall-clock was measured, not a second,
+// separate one.
 func TestGateANA8_LiveLatency(t *testing.T) {
 	client := liveAnalystClient(t)
-	store, _, callTime := buildBridgeStoreWithFusedInsight(t)
+	store, fusedEvID, callTime := buildBridgeStoreWithFusedInsight(t)
 	ctx := context.Background()
 
 	askStart := time.Now()
@@ -126,6 +150,9 @@ func TestGateANA8_LiveLatency(t *testing.T) {
 		t.Fatalf("Ask: %v", err)
 	}
 	t.Logf("G-ANA-8 measured: Ask latency = %s (%d line(s))", askElapsed, len(askRes.Lines))
+	if !linesCiteFused(askRes.Lines, fusedEvID) {
+		t.Errorf("G-ANA-8: the Ask run just measured (%s) produced no non-UNKNOWN line citing the fused contact — this latency figure is vacuous (brief round-3 item 5)", askElapsed)
+	}
 
 	sitrepStart := time.Now()
 	reportRes, err := analyst.Report(ctx, store, client, report.SITREP, "bridge-demo",
@@ -135,10 +162,30 @@ func TestGateANA8_LiveLatency(t *testing.T) {
 		t.Fatalf("Report: %v", err)
 	}
 	t.Logf("G-ANA-8 measured: SITREP latency = %s (%d section(s))", sitrepElapsed, len(reportRes.Sections))
+	var sitrepCitesFused bool
+	for _, sec := range reportRes.Sections {
+		if linesCiteFused(sec.Lines, fusedEvID) {
+			sitrepCitesFused = true
+		}
+	}
+	if !sitrepCitesFused {
+		t.Errorf("G-ANA-8: the SITREP run just measured (%s) produced no non-UNKNOWN line in any section citing the fused contact — this latency figure is vacuous (brief round-3 item 5)", sitrepElapsed)
+	}
 
 	if sitrepElapsed > 180*time.Second {
 		t.Errorf("SITREP took %s, want <= 180s (G-ANA-8)", sitrepElapsed)
 	}
+}
+
+// linesCiteFused reports whether any non-UNKNOWN line in lines cites fusedEvID — the shared
+// non-vacuity check G-ANA-1/5/8 all use (brief round-3 item 5).
+func linesCiteFused(lines []analyst.Line, fusedEvID string) bool {
+	for _, l := range lines {
+		if !l.Unknown && slices.Contains(l.CitedEvidenceIDs, fusedEvID) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestGateANA9_TemplateTextNeverCitedAsEvidence is G-ANA-9: a claim whose text happens to quote

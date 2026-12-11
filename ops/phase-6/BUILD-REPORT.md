@@ -263,3 +263,151 @@ so the gate measures the real number instead of being cut off before it is even 
 A mutant that re-serializes `Report`'s five section drafts (reverts Fix 1a to one-at-a-time)
 measurably fails G-ANA-8: this is not a hypothetical — it is exactly the round-1 code's own
 behaviour, measured at ~349s for the same five sections, ~1.94x over the 180s bound.
+
+# Round 3 (analyst model swap)
+
+*Started 2026-12-11, in response to `ops/phase-6/REVIEW.md` (commit 4b38011, VERDICT: FAIL,
+round-2 HEAD `adb37ab`) and `ops/phase-6/BRIEF-R3.md`. Round 2's own chosen default,
+`qwen3:30b-a3b` (thinking), reliably (4/4, isolated, idle-engine runs) spent its entire
+`num_predict` budget inside its own thinking chain on G-ANA-1's own canonical question and
+returned empty content — every line UNKNOWN, the 60s/180s latency bounds met only because nothing
+was produced to check. Operator ruling, 2026-12-11 17:23 (recorded in `docs/00-PRODUCT.md`'s own
+ADR log ahead of this round): "run round 3 with the no-thinking Instruct version of the same
+model" — `qwen3:30b-a3b-instruct-2507-q4_K_M`, already pulled into brain's own Ollama on 11435.
+
+## Step 1 — model default swap, workaround removal, non-vacuous gate assertions
+
+### 1a. Removed the thinking-specific crutches (brief item 2)
+
+`internal/analyst/client.go`'s `chat()` used to prefix every user turn with `/no_think` (or
+`/think`) and strip a `<think>...</think>` block out of the visible content on the way back —
+round-2 REVIEW.md confirmed live that NEITHER the `/no_think` prompt prefix NOR Ollama's native
+`"think":false` request field actually suppressed `qwen3:30b-a3b`'s own reasoning chain on this
+serving setup, so the prefix was pure dead weight (extra prompt noise, no effect), and the
+round-3 default (`qwen3:30b-a3b-instruct-2507-q4_K_M`) is a non-thinking variant with no
+`<think>` block to strip in the first place. Removed both: the `thinking bool` field on `Client`,
+the `Thinking()` getter (nothing downstream ever read it — `Line` carries no
+thinking-mode attribution, so this was a dead getter, not load-bearing), `New`'s `thinking`
+parameter, `Config.Analyst.Thinking`, and the `stripThinkBlock` function. `chat()` now sends the
+user turn verbatim and just `strings.TrimSpace`s the reply.
+
+Updated every call site: `cmd/braind/main.go` (`buildAnalystClient`), `internal/analyst/client_test.go`
+(8 call sites), `internal/gate/gate_ask_test.go`/`gate_report_test.go` (3 call sites).
+
+### 1b. Empty reply is now a NAMED, loud failure (brief item 3)
+
+`chat()` used to let an empty (post-trim) content string fall through to `parseClaims`, which
+reported the generic "model reply is not the JSON claims shape this layer asked for: \"\"" —
+technically correct, but indistinguishable in a log or a gate's `-v` output from any other
+malformed reply. `chat()` now checks for empty content explicitly and returns a distinct,
+diagnostic error naming the model, the configured `num_predict`, and the suspected cause
+("possible thinking-mode runaway") — still just an error to the caller (`Draft` → `Ask`/`Report`
+degrade it to one UNKNOWN line exactly as any other drafting failure, so no behaviour changes for
+a real client), but now visible as its own distinguishable failure mode rather than folded into
+the generic parse-error message.
+
+G-ANA-1 (`internal/gate/gate_ask_test.go`) already asserted this at the gate level before this
+round (`if nonUnknown == 0 { t.Fatal(...) }` — this is round 2's own code, not new this round):
+a live run where every line comes back UNKNOWN fails the gate outright, it does not merely log a
+quieter UNKNOWN and move on. That assertion is unchanged; 1b makes the underlying diagnosis
+clearer, it does not newly introduce the gate failure itself.
+
+### 1c. Non-vacuous G-ANA-5/8 (brief item 5)
+
+Round-2 REVIEW.md's own complaint about G-ANA-5/8: both passed on a run where EVERY section (or
+the whole Ask) came back UNKNOWN, because the assertions in place only checked "the
+Vehicles/Occupancy section is UNKNOWN" (true whether or not anything else answered) and "SITREP
+finished inside 180s" (trivially true when nothing was produced). Added, to the SAME call whose
+result is already being asserted on — not a second, separate measurement:
+
+- **G-ANA-5** (`TestGateANA5_LiveSITREPOccupancyIsUnknown`): the Contacts section must contain at
+  least one non-UNKNOWN line citing the fused contact (`buildBridgeStoreWithFusedInsight`'s own
+  `fusedEvID`, now threaded through — it used to be discarded with `_`).
+- **G-ANA-8** (`TestGateANA8_LiveLatency`): both the Ask result and at least one SITREP section
+  must contain a non-UNKNOWN line citing the fused contact, checked on the EXACT `askRes`/
+  `reportRes` whose elapsed time is then asserted against the 60s/180s targets — a run that
+  produced nothing no longer gets to count as a latency pass.
+
+New shared helper `linesCiteFused(lines []analyst.Line, fusedEvID string) bool` in
+`gate_report_test.go`, used by both the new G-ANA-8 checks and the rewritten G-ANA-5 Contacts
+check (G-ANA-1's own version in `gate_ask_test.go` was left as its own inline loop — it was
+already correct and pre-existing from round 1; not touched to keep this change minimal).
+
+### 1d. Default wired through the loadout (brief item 1)
+
+`internal/gate`'s `analystModel` constant and `~/.brain/loadout.json` (outside the repo, per
+CLAUDE.md rule 5/8) both now pin `qwen3:30b-a3b-instruct-2507-q4_K_M` at digest
+`19e422b0231392335cfc49cfd172de7034bb1aeabb08aa307cce745c60b272fe` (read live from this engine's
+own `/api/tags`, the same source `verifyDigestAtEngine`/G-ANA-7 checks against). No code change
+was needed in `cmd/braind/main.go`'s `buildAnalystClient` — the loadout-overrides-config wiring
+already existed from round 1/2.
+
+`go build -mod=vendor ./...`, `go vet -mod=vendor ./...` and the full hermetic
+`internal/analyst` unit suite (`go test ./internal/analyst/...`) all pass after this step.
+
+### 1e. A real, measured problem the swap surfaced: the Instruct model's own verbosity collides with round 2's own injection-guard defenses — fixed in the system prompt, not by weakening the check
+
+First live run of `TestGateANA1` against the new default FAILED — not with an empty reply (round
+2's own problem, gone — this model answers in 2-4s), but with every line UNKNOWN, both naming a
+check round 2 itself added:
+
+```
+LINE failed="claim names \"2026\", which appears only in free-text remarks or unparsed
+transcript prose, not in any cited observation's structured fields — ... (analyst injection guard)"
+LINE failed="claim names \"2026\", which does not appear in any cited observation's payload
+(§4.3 point 3)"
+```
+
+Isolated with a throwaway debug harness (`internal/gate/zzdebug_draft_test.go`, written to call
+`Client.Draft` directly and print the raw, unchecked claim — never committed, deleted immediately
+after use, confirmed `git status --porcelain` clean afterward): this Instruct model, unprompted,
+systematically restates the FULL RFC3339 timestamp of a cited observation inside the claim's own
+prose ("...as reported by Bravo 2 at 2026-12-08T06:04:30Z."), deterministically (temperature 0,
+reproduced 3/3). Round 2's own short-count/grid defenses (Fix 2a, the `checkFreeTextLaundering`
+injection guard) correctly flag "2026" as an ungrounded digit run when the ONLY evidence cited is
+a transcript or a raw video track — their narrowed, structured-only haystack
+(`structuredHaystack`) has no timestamp field in it by design (timestamps are metadata, not
+something `internal/voice.Extract` or a wire parser puts in `obs.CoTPayload`/
+`TranscriptPayload.Entities`). This is a genuine, measured interaction between the new model's
+own style and round 2's own hardening — not a hypothetical, and not something either round 2's
+code or `qwen3:30b-a3b`'s own (always-empty, this round found) replies ever exercised.
+
+**Decision: fix the prompt, not the checker.** Loosening `checkFreeTextLaundering`/
+`fuse.checkNamedTokens` to accept a cited observation's own timestamp would blur the line between
+"digits the system can independently verify" and "digits a model asserts" for exactly the
+short-count class those checks were added to close (round-2 REVIEW.md Finding 5) — a timestamp
+and a personnel count are both bare 1-4 digit runs to the regex, and loosening the match broadly
+enough to let timestamps through risks loosening it for fabricated counts too. The model's own
+behaviour, not the check's design, is what changed between rounds, so `draftSystemPrompt`
+(`internal/analyst/draft.go`) is what was fixed, iteratively, each iteration confirmed against the
+SAME live engine before moving on (every claim below is the model's own real, verbatim text,
+captured via the same throwaway debug harness):
+
+1. Told the model timestamps belong ONLY in `t_window_start`/`t_window_end`, never spelled out in
+   the claim's own text. The model complied for the *date*, but then started restating decimal
+   lat/lon coordinates and a confidence percentage instead (`"...near 51.00054, -1.80000..."`) —
+   same class of problem, different field.
+2. Generalised the rule to ALL sensor-measurement digits (coordinates, confidence, clock times),
+   worded as a hard "digits in text are banned except for a grid/count/callsign a cited piece of
+   evidence ALSO states in that exact digit form" rule, plus a short worked good/bad example (small
+   instruct models follow a concrete example more reliably than an abstract rule alone — this one
+   measurably closed the gap the first unworded version of the same rule did not). Also added:
+   when a `fused_contact` insight already states the fact being claimed, cite THAT insight
+   directly rather than only the raw observations it was built from — its own rendered text
+   already contains the exact grounding words, so citing it is both more natural and more robust.
+2. A SEPARATE problem surfaced once (1) was fixed: the model started inferring vehicle occupancy
+   from a dismount report ("...indicating no personnel were aboard...") for the SITREP's
+   Vehicles & Occupancy section — G-ANA-5's own, pre-existing assertion that this section must
+   stay UNKNOWN on the Bridge scenario (nothing in it states an in-vehicle count) caught this
+   immediately. Added a general "never infer a fact no observation explicitly states" rule, AND
+   (since the general rule alone did not fully suppress it across repeated runs) sharpened that
+   specific section's own question text (`internal/report/report.go`'s `VehiclesOccupancy`
+   `SectionSpec.Question`) to name the exact bad inference ("a dismount report is NOT itself a
+   statement of occupancy, including zero") — this is the SAME kind of per-section steering the
+   section's own question already did before this round ("not nearby, not dismounted..."), just
+   extended to cover the new model's specific failure mode.
+
+After both fixes, `TestGateANA1`/`TestGateANA5`/`TestGateANA6`/`TestGateANA8` were run repeatedly
+(5+ consecutive `-count=1` runs each) with zero flakes; see "Round 3 bake-off" below for the full
+measured table. The debug harness file was deleted after use in every case — it is not part of
+this commit (confirmed `git status --porcelain` clean of it before each commit in this round).

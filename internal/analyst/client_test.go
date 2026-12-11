@@ -19,7 +19,7 @@ import (
 func TestNew_RefusesNonLoopback(t *testing.T) {
 	cases := []string{"http://10.0.0.5:11435", "http://example.invalid:11435", "http://0.0.0.0:11435"}
 	for _, ep := range cases {
-		if _, err := New(ep, "qwen3:32b", "", false); err == nil {
+		if _, err := New(ep, "qwen3:32b", ""); err == nil {
 			t.Errorf("New(%q) succeeded, want refusal (non-loopback)", ep)
 		}
 	}
@@ -27,14 +27,14 @@ func TestNew_RefusesNonLoopback(t *testing.T) {
 
 func TestNew_AcceptsLoopbackNoDigest(t *testing.T) {
 	for _, ep := range []string{"http://127.0.0.1:11435", "http://localhost:11435", "http://[::1]:11435"} {
-		if _, err := New(ep, "qwen3:32b", "", false); err != nil {
+		if _, err := New(ep, "qwen3:32b", ""); err != nil {
 			t.Errorf("New(%q) = %v, want nil (loopback, no digest to verify)", ep, err)
 		}
 	}
 }
 
 func TestNew_RefusesEmptyModel(t *testing.T) {
-	if _, err := New("http://127.0.0.1:11435", "", "", false); err == nil {
+	if _, err := New("http://127.0.0.1:11435", "", ""); err == nil {
 		t.Error("New with no model succeeded, want refusal")
 	}
 }
@@ -65,7 +65,7 @@ func TestNew_WrongDigestRefusedAtLoad(t *testing.T) {
 	defer srv.Close()
 
 	wrongDigest := fmt.Sprintf("%x", sha256.Sum256([]byte("a different artefact entirely")))
-	if _, err := New(srv.URL, "qwen3:32b", wrongDigest, false); err == nil {
+	if _, err := New(srv.URL, "qwen3:32b", wrongDigest); err == nil {
 		t.Fatal("New with a wrong pinned digest succeeded, want refusal (G-ANA-7)")
 	}
 }
@@ -77,7 +77,7 @@ func TestNew_CorrectDigestConstructs(t *testing.T) {
 	srv := fakeTagsServer(t, "qwen3:32b", digest)
 	defer srv.Close()
 
-	if _, err := New(srv.URL, "qwen3:32b", digest, false); err != nil {
+	if _, err := New(srv.URL, "qwen3:32b", digest); err != nil {
 		t.Fatalf("New with the correct pinned digest refused: %v", err)
 	}
 }
@@ -86,7 +86,7 @@ func TestNew_CorrectDigestConstructs(t *testing.T) {
 func TestNew_AbsentModelRefused(t *testing.T) {
 	srv := fakeTagsServer(t, "some-other-model:7b", "deadbeef")
 	defer srv.Close()
-	if _, err := New(srv.URL, "qwen3:32b", "deadbeef", false); err == nil {
+	if _, err := New(srv.URL, "qwen3:32b", "deadbeef"); err == nil {
 		t.Fatal("New succeeded though the engine does not hold the pinned tag, want refusal")
 	}
 }
@@ -118,7 +118,7 @@ func TestDraft_ObservationTextNeverInSystemMessage(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(srv.URL, "qwen3:32b", "", false)
+	c, err := New(srv.URL, "qwen3:32b", "")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestDraft_StreamIsAlwaysFalse(t *testing.T) {
 		w.Write(raw)
 	}))
 	defer srv.Close()
-	c, err := New(srv.URL, "qwen3:32b", "", false)
+	c, err := New(srv.URL, "qwen3:32b", "")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

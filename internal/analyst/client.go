@@ -1,6 +1,8 @@
 // Package analyst is brain's analyst engine (phase-6 brief): it retrieves relevant observations
-// and insights from the store deterministically, asks a text LLM (qwen3:32b through brain's own
-// Ollama) to draft structured claims over them, and runs the design doc's §4.3 evidence check
+// and insights from the store deterministically, asks a text LLM (the magazine/loadout-pinned
+// model through brain's own Ollama — qwen3:30b-a3b-instruct-2507-q4_K_M as of round 3, see
+// BUILD-REPORT.md "Round 3") to draft structured claims over them, and runs the design doc's §4.3
+// evidence check
 // (internal/fuse.EvidenceCheck, reused unchanged — not re-implemented) over every drafted claim
 // before anything reaches /v1/ask, /v1/report or the UI. It is brain's own domain package
 // (docs/01-ARCHITECTURE.md §1's seam rule), not part of the inherited core.
@@ -29,17 +31,15 @@ import (
 // never superConductor's 11434 (CLAUDE.md rule 2).
 type Client struct {
 	endpoint string // e.g. "http://127.0.0.1:11435" — validated loopback at construction
-	model    string // the Ollama tag, e.g. "qwen3:32b"
+	model    string // the Ollama tag, e.g. "qwen3:30b-a3b-instruct-2507-q4_K_M"
 	digest   string // the loadout's pinned manifest digest; "" means unpinned, recorded honestly
-	thinking bool   // whether qwen3's thinking mode is requested — see Config's own doc comment
 	client   *http.Client
 }
 
-// Model/Digest/Thinking expose the attribution every drafted claim is stamped with (docs/00 §3:
+// Model/Digest expose the attribution every drafted claim is stamped with (docs/00 §3:
 // "every line names its producer") and the judgement call recorded in BUILD-REPORT.md.
 func (c *Client) Model() string  { return c.model }
 func (c *Client) Digest() string { return c.digest }
-func (c *Client) Thinking() bool { return c.thinking }
 
 // New constructs the analyst client. It refuses a non-loopback endpoint AT CONSTRUCTION, the
 // same rule internal/fuse.NewVLMClient enforces (phase-5 brief Part B item 6, G-NET-1 — here
@@ -53,7 +53,7 @@ func (c *Client) Thinking() bool { return c.thinking }
 // internal/fuse.NewVLMClient already takes for its own digest), not a security hole: nothing
 // downstream treats an unpinned client's output as more trusted than it is, and cmd/braind's own
 // wiring (main.go) only ever passes a non-empty digest once a loadout entry supplies one.
-func New(endpoint, model, pinnedDigest string, thinking bool) (*Client, error) {
+func New(endpoint, model, pinnedDigest string) (*Client, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("analyst: endpoint %q: %w", endpoint, err)
@@ -91,7 +91,7 @@ func New(endpoint, model, pinnedDigest string, thinking bool) (*Client, error) {
 	}
 
 	return &Client{
-		endpoint: strings.TrimRight(endpoint, "/"), model: model, digest: pinnedDigest, thinking: thinking,
+		endpoint: strings.TrimRight(endpoint, "/"), model: model, digest: pinnedDigest,
 		client: httpClient,
 	}, nil
 }
@@ -223,18 +223,21 @@ type chatResp struct {
 // lesson from superConductor: "never stream or show draft model text before it has been checked")
 // — the full response is read, then and only then handed to the caller, which is check.go's
 // evidence check, never the API or UI directly (G-ANA-4).
+//
+// No "/no_think" prompt prefix and no <think>-block stripping here (round 2 had both, as a crutch
+// for qwen3:30b-a3b's thinking variant): round-2 REVIEW.md confirmed live that neither the
+// "/no_think" prefix nor Ollama's native "think":false request field actually suppressed that
+// model's reasoning chain on this serving setup, so the prefix was dead weight, and the pinned
+// default (round 3: qwen3:30b-a3b-instruct-2507-q4_K_M, operator ruling 2026-12-11 17:23) is a
+// non-thinking variant that has no "<think>" block to strip in the first place. If a future
+// loadout swap re-introduces a thinking model, that is a model choice to revisit (as this round
+// did), not a prompt-prefix workaround to re-add here.
 func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
-	prompt := userPrompt
-	if c.thinking {
-		prompt = "/think\n" + prompt
-	} else {
-		prompt = "/no_think\n" + prompt
-	}
 	body, err := json.Marshal(chatReq{
 		Model: c.model,
 		Messages: []chatMsg{
 			{Role: "system", Content: systemPrompt},
-			{Role: "user", Content: prompt},
+			{Role: "user", Content: userPrompt},
 		},
 		Stream:  false,
 		Options: chatOptions{Temperature: 0, NumCtx: DefaultNumCtx, NumPredict: DefaultNumPredict},
@@ -268,18 +271,16 @@ func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string) (str
 	if cr.Error != "" {
 		return "", fmt.Errorf("analyst: engine reported an error: %s", cr.Error)
 	}
-	return stripThinkBlock(cr.Message.Content), nil
-}
-
-// stripThinkBlock removes a qwen3 <think>...</think> block when thinking mode left one in the
-// visible content (some Ollama builds surface it inline rather than in a separate field) — the
-// JSON claims parser (draft.go) must never have to look inside prose that is not the answer.
-func stripThinkBlock(s string) string {
-	const open, close = "<think>", "</think>"
-	if i := strings.Index(s, open); i >= 0 {
-		if j := strings.Index(s[i:], close); j >= 0 {
-			s = s[:i] + s[i+j+len(close):]
-		}
+	content := strings.TrimSpace(cr.Message.Content)
+	if content == "" {
+		// Named explicitly rather than falling through to parseClaims' generic "not the JSON
+		// shape" error on "" — round-2 REVIEW.md Finding 1 (qwen3:30b-a3b spending its whole
+		// num_predict budget inside its own thinking chain and never emitting visible content)
+		// must be a loud, distinguishable failure in the engine log and in a gate's own -v output,
+		// not indistinguishable from any other malformed reply. Still just an error to the caller
+		// (Draft -> Ask/Report degrade it to one UNKNOWN line, same as any other drafting
+		// failure) — an empty reply carries no unsafe content either way, only a diagnosis.
+		return "", fmt.Errorf("analyst: model %q returned empty content (num_predict=%d exhausted before any visible output — possible thinking-mode runaway)", c.model, DefaultNumPredict)
 	}
-	return strings.TrimSpace(s)
+	return content, nil
 }

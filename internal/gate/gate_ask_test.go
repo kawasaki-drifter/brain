@@ -1,9 +1,10 @@
 // Phase-6 /v1/ask gates (G-ANA-1/2/4/6/7). G-ANA-2/4/7 are hermetic: they drive the REAL
 // internal/analyst pipeline (Retrieve, CheckClaims, Ask) over a hand-built store, using
 // analyst.ScriptedDrafter — the brief's own "stub analyst" — wherever a drafted claim's exact
-// shape has to be controlled. G-ANA-1/6 have live halves against brain's own Ollama with
-// qwen3:32b (the same environment precondition gate-phase5's G-FUS-4 already takes for
-// qwen2.5vl:7b); they SKIP (not fail), loudly, if that Ollama is unreachable.
+// shape has to be controlled. G-ANA-1/6 have live halves against brain's own Ollama with the
+// pinned analyst default (analystModel below; the same environment precondition gate-phase5's
+// G-FUS-4 already takes for qwen2.5vl:7b); they SKIP (not fail), loudly, if that Ollama is
+// unreachable.
 package gate
 
 import (
@@ -18,7 +19,14 @@ import (
 )
 
 const analystEndpoint = "http://127.0.0.1:11435"
-const analystModel = "qwen3:30b-a3b"
+
+// analystModel is the analyst default as of phase-6 round 3 (ops/phase-6/BUILD-REPORT.md "Round
+// 3" bake-off): qwen3:30b-a3b-instruct-2507-q4_K_M, the non-thinking Instruct variant of the same
+// MoE model round 2 pinned — round 2's qwen3:30b-a3b (thinking) reliably spent its whole
+// num_predict budget inside its own thinking chain on this question and returned empty content,
+// 4/4 on an idle engine (round-2 REVIEW.md Finding 1); the Instruct variant has no thinking chain
+// to run away in.
+const analystModel = "qwen3:30b-a3b-instruct-2507-q4_K_M"
 
 // liveAnalystClient constructs the real client or skips the test — mirrors gate_fuse_test.go's
 // own ollamaReachable + NewVLMClient pattern exactly, for the text-chat analyst instead of vision.
@@ -27,7 +35,7 @@ func liveAnalystClient(t *testing.T) *analyst.Client {
 	if !ollamaReachable(t, analystEndpoint) {
 		t.Skip("brain's own Ollama is not reachable at 127.0.0.1:11435 (environment precondition, like gate-phase3/4/5's own model files)")
 	}
-	c, err := analyst.New(analystEndpoint, analystModel, "", false)
+	c, err := analyst.New(analystEndpoint, analystModel, "")
 	if err != nil {
 		t.Fatalf("analyst.New: %v", err)
 	}
