@@ -3,8 +3,11 @@ package analyst
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"brain/internal/obs"
 	"brain/internal/report"
@@ -57,24 +60,51 @@ func Report(ctx context.Context, store *obs.Store, drafter Drafter, kind report.
 	// document.
 	scope := QuestionTimeScope("", now)
 
+	// REVIEW.md Finding 3: the five sections are independent (they share one retrieval, already
+	// done above, and draft/check nothing of each other's) — run them CONCURRENTLY rather than
+	// one sequential chat completion per section, which alone took SITREP ~2x over its 180s
+	// bound (five sections at ~65-70s each on this M5/qwen3:32b). obs.Store's own query/mu
+	// locking (store.go) makes concurrent CheckClaims/EvidenceCheck lookups safe; drafter.Draft
+	// is one HTTP call per goroutine against Ollama (OLLAMA_NUM_PARALLEL=4 on this machine).
+	resultSections := make([]ReportSection, len(sections))
+	g, gctx := errgroup.WithContext(ctx)
+	for i, sec := range sections {
+		g.Go(func() error {
+			drafts, err := drafter.Draft(gctx, sec.Question, retrieved.ContextBlock, now)
+			if err != nil {
+				// A model-side failure for ONE section (a reply truncated mid-reasoning and left
+				// unparseable, a slow/unreachable engine, ...) degrades to that section alone
+				// reading UNKNOWN — never the whole report failing over one section's draft call,
+				// the same "a report must always come back" posture G-ANA-3 already established
+				// for a section with no surviving claim. The error itself is logged server-side,
+				// never placed in the UNKNOWN line's own reason (parseClaims' own error message
+				// quotes the model's raw, unchecked reply text — G-ANA-4 forbids that reaching
+				// the API/UI even inside an error string).
+				log.Printf("analyst: report: drafting section %q: %v", sec.Label, err)
+				resultSections[i] = ReportSection{Field: sec.Field, Label: sec.Label,
+					Lines: []Line{unknownLine("drafting failed for this section (see server log)")}}
+				return nil
+			}
+			lines, err := CheckClaims(gctx, store, obs.InsightReportClaim, drafts, scope)
+			if err != nil {
+				return fmt.Errorf("analyst: report: checking section %q: %w", sec.Label, err)
+			}
+			if len(lines) == 0 {
+				// G-ANA-3/brief item 4: a section with NO surviving claim is UNKNOWN, never a
+				// blank slot and never silently omitted from the rendered document.
+				lines = []Line{unknownLine("no claim was drafted for this section, or every drafted claim failed its evidence check")}
+			}
+			resultSections[i] = ReportSection{Field: sec.Field, Label: sec.Label, Lines: lines}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return ReportResult{}, err
+	}
+
 	filled := map[string]string{}
-	var resultSections []ReportSection
-	for _, sec := range sections {
-		drafts, err := drafter.Draft(ctx, sec.Question, retrieved.ContextBlock, now)
-		if err != nil {
-			return ReportResult{}, fmt.Errorf("analyst: report: drafting section %q: %w", sec.Label, err)
-		}
-		lines, err := CheckClaims(ctx, store, obs.InsightReportClaim, drafts, scope)
-		if err != nil {
-			return ReportResult{}, fmt.Errorf("analyst: report: checking section %q: %w", sec.Label, err)
-		}
-		if len(lines) == 0 {
-			// G-ANA-3/brief item 4: a section with NO surviving claim is UNKNOWN, never a blank
-			// slot and never silently omitted from the rendered document.
-			lines = []Line{unknownLine("no claim was drafted for this section, or every drafted claim failed its evidence check")}
-		}
-		filled[sec.Field] = renderSectionMarkdown(lines)
-		resultSections = append(resultSections, ReportSection{Field: sec.Field, Label: sec.Label, Lines: lines})
+	for _, rs := range resultSections {
+		filled[rs.Field] = renderSectionMarkdown(rs.Lines)
 	}
 
 	md, err := report.Render(kind, missionID, now, filled)

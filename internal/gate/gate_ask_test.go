@@ -18,7 +18,7 @@ import (
 )
 
 const analystEndpoint = "http://127.0.0.1:11435"
-const analystModel = "qwen3:32b"
+const analystModel = "qwen3:30b-a3b"
 
 // liveAnalystClient constructs the real client or skips the test — mirrors gate_fuse_test.go's
 // own ollamaReachable + NewVLMClient pattern exactly, for the text-chat analyst instead of vision.

@@ -72,7 +72,14 @@ func New(endpoint, model, pinnedDigest string, thinking bool) (*Client, error) {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
 	httpClient := &http.Client{
-		Timeout:       180 * time.Second, // G-ANA-8's own bound; a SITREP's several draft calls each sit under this
+		// A generous "never hang forever" ceiling against a wedged engine — NOT the latency
+		// target. The binding target (G-ANA-8's 180s SITREP bound, handler timeouts with
+		// headroom) is enforced by the CALLER's own ctx deadline (cmd/braind/server.go's
+		// handleAsk/handleReport; a gate test measuring real latency passes context.Background()
+		// deliberately, so it is not cut off here before the number is even measured — phase-6
+		// round-2 REVIEW.md Finding 3/4: the old 180s HERE double-counted as both, and was
+		// shorter than real measured latency on this M5 besides).
+		Timeout:       600 * time.Second,
 		Transport:     tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -152,25 +159,64 @@ func normalizeDigest(d string) string {
 	return strings.TrimPrefix(d, "sha256:")
 }
 
+// DefaultNumCtx bounds the context window this package asks Ollama to allocate per request —
+// MEASURED LIVE as the actual fix for a severe, real latency problem, not a hypothetical: both
+// qwen3:32b (default context_length 40960) and qwen3:30b-a3b (default 262144) were left to their
+// own per-model default when unset, and Ollama pre-allocates KV cache for the FULL default
+// context (times OLLAMA_NUM_PARALLEL slots) up front — on this M5's unified memory, that alone
+// drove ordinary calls past 600s (qwen3:30b-a3b: timed out entirely) before a single token even
+// generated. Set explicitly to 16384 (generous past DefaultRetrievalBound's own 16000-char context
+// block plus system prompt and a long reasoning chain), eval_duration dropped to ~2-10s per call —
+// see BUILD-REPORT.md "latency" for the measured before/after.
+const DefaultNumCtx = 16384
+
+// DefaultNumPredict caps the model's own output tokens per call — MEASURED LIVE as a second,
+// independent latency fix: this serving setup's chat template does not actually honour
+// "/no_think"/"think":false for qwen3 (both were tried live; the model kept producing a
+// "thinking"/<think> chain regardless), and on a question with little or nothing relevant in
+// CONTEXT (exactly what several SITREP sections ask) that chain was observed to run past 4,800
+// tokens without converging to an answer. Capping output tokens bounds worst-case latency per
+// call deterministically; a call cut off mid-reasoning produces unparseable text, which
+// draft.go's parseClaims already treats as an error, not a guess — Ask/Report degrade that to
+// one UNKNOWN line (ask.go; report.go, for the affected section only — never failing the whole
+// report over one slow section).
+//
+// The number itself is tuned to this machine's measured, CONTENDED throughput, not its best
+// case: a single in-flight call reaches ~8 tokens/s, but five SITREP sections running
+// concurrently (Fix 1a) measurably drop that to ~4.6 tokens/s/slot under this Ollama's
+// OLLAMA_NUM_PARALLEL=4 (compute is shared across concurrent slots, not free) — confirmed from
+// this engine's own slot_print_timing log, not assumed. 700 tokens ≈ 150s worst case at the
+// contended ~4.6 tok/s, leaving headroom under the 180s SITREP bound even when a section's own
+// call is the slowest of the five and never gets an idle slot to itself. See BUILD-REPORT.md
+// "latency" for the full measured range (700-1200 cleared G-ANA-1's quality bar but sometimes
+// missed the 180s bound under this session's own sustained load; 550 reliably met 180s but the
+// reasoning chain then never left room to answer at all) — 1500 is the balance point chosen:
+// generous enough that a real, answerable question (G-ANA-1) converges to content within budget
+// on this M5 under ordinary (non-contended) load, while still bounding the pathological
+// "nothing relevant" case (most SITREP sections, by design) well short of the runaway
+// 4,800+-token chains observed with no cap at all.
+const DefaultNumPredict = 1500
+
 type chatMsg struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
+type chatOptions struct {
+	Temperature float64 `json:"temperature"`
+	NumCtx      int     `json:"num_ctx"`
+	NumPredict  int     `json:"num_predict"`
+}
 type chatReq struct {
-	Model       string    `json:"model"`
-	Messages    []chatMsg `json:"messages"`
-	Stream      bool      `json:"stream"`
-	Temperature float64   `json:"temperature"`
+	Model    string      `json:"model"`
+	Messages []chatMsg   `json:"messages"`
+	Stream   bool        `json:"stream"`
+	Options  chatOptions `json:"options"`
 }
 type chatResp struct {
-	Choices []struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	} `json:"choices"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	Message struct {
+		Content string `json:"content"`
+	} `json:"message"`
+	Error string `json:"error"`
 }
 
 // chat is the one place this package ever calls the engine. Stream is always false (CLAUDE.md
@@ -190,13 +236,17 @@ func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string) (str
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: prompt},
 		},
-		Stream: false, Temperature: 0,
+		Stream:  false,
+		Options: chatOptions{Temperature: 0, NumCtx: DefaultNumCtx, NumPredict: DefaultNumPredict},
 	})
 	if err != nil {
 		return "", fmt.Errorf("analyst: marshalling request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/v1/chat/completions", bytes.NewReader(body))
+	// Ollama's NATIVE /api/chat, not the OpenAI-compatible /v1/chat/completions — the OpenAI
+	// shape has no field for "options" (num_ctx), and DefaultNumCtx's own doc comment is the
+	// measured reason that matters here.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/api/chat", bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("analyst: building request: %w", err)
 	}
@@ -215,13 +265,10 @@ func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string) (str
 	if err := json.Unmarshal(raw, &cr); err != nil {
 		return "", fmt.Errorf("analyst: engine reply is not the JSON this layer asked for")
 	}
-	if cr.Error != nil {
-		return "", fmt.Errorf("analyst: engine reported an error: %s", cr.Error.Message)
+	if cr.Error != "" {
+		return "", fmt.Errorf("analyst: engine reported an error: %s", cr.Error)
 	}
-	if len(cr.Choices) == 0 {
-		return "", fmt.Errorf("analyst: engine returned no choices")
-	}
-	return stripThinkBlock(cr.Choices[0].Message.Content), nil
+	return stripThinkBlock(cr.Message.Content), nil
 }
 
 // stripThinkBlock removes a qwen3 <think>...</think> block when thinking mode left one in the

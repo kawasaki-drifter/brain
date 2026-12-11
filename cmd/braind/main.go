@@ -198,6 +198,8 @@ func main() {
 		Roster:         rosterCallsigns,
 		Areas:          areaNames,
 		RetrievalBound: analyst.RetrievalBound{MaxObservations: cfg.Analyst.RetrievalMaxObs, MaxChars: cfg.Analyst.RetrievalMaxChars},
+		AskTimeout:     time.Duration(cfg.Analyst.AskTimeoutSeconds * float64(time.Second)),
+		ReportTimeout:  time.Duration(cfg.Analyst.ReportTimeoutSeconds * float64(time.Second)),
 	})
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
 	go func() {

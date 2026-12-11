@@ -32,6 +32,12 @@ type analystServerConfig struct {
 	Roster         []string
 	Areas          []string
 	RetrievalBound analyst.RetrievalBound
+	// AskTimeout/ReportTimeout bound handleAsk/handleReport's own ctx deadline (Config.Analyst's
+	// own doc comment explains the headroom-above-target reasoning). Zero falls back to a safe
+	// default (90s/240s) so a caller that forgets to set these — a gate test constructing this
+	// struct directly, for instance — still gets a sane ceiling rather than an unbounded call.
+	AskTimeout    time.Duration
+	ReportTimeout time.Duration
 }
 
 type server struct {
@@ -530,12 +536,23 @@ func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "question too long", http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	timeout := s.analystCfg.AskTimeout
+	if timeout <= 0 {
+		timeout = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
 	res, err := analyst.Ask(ctx, s.store, s.analystCfg.Client, req.Question,
 		s.analystCfg.Roster, s.analystCfg.Areas, s.analystCfg.RetrievalBound, time.Now())
 	if err != nil {
+		if ctx.Err() != nil {
+			// REVIEW.md Finding 4: a timeout must read as an explicit UNKNOWN-style result,
+			// never a bare 502 — the same posture Ask/Report already take internally for a
+			// single failed draft call (ask.go/report.go), extended to the handler's own ceiling.
+			writeAskTimeout(w)
+			return
+		}
 		// err is a product-side wrapped error (client.go/draft.go never return the model's raw
 		// text as an error value — a malformed reply is reported as "not the JSON this layer
 		// asked for", never echoed) — safe to show, same posture internal/fuse's own errors take.
@@ -544,6 +561,16 @@ func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(res)
+}
+
+// writeAskTimeout serves /v1/ask's own "not answered in time" shape — structurally identical to
+// a real AskResult (one UNKNOWN line, no model text, same JSON shape a client already renders),
+// so a handler-level timeout never requires special-case handling on the client side.
+func writeAskTimeout(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(analyst.AskResult{
+		Lines: []analyst.Line{{Unknown: true, FailedCheck: "not answered in time"}},
+	})
 }
 
 // reportRequest is /v1/report's body: which product to draft.
@@ -581,18 +608,50 @@ func (s *server) handleReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// G-ANA-8's own bound (≤180s on this M5): the handler's own ceiling is set a little above it
-	// so a measurement that is itself slightly over 180s is reported honestly as a timing
-	// failure, not masked by the handler cutting the request off first.
-	ctx, cancel := context.WithTimeout(r.Context(), 200*time.Second)
+	// G-ANA-8's own bound (SITREP <=180s on this M5): the handler's own ceiling is set ABOVE it
+	// (headroom, from Config.Analyst.ReportTimeoutSeconds — BUILD-REPORT.md "latency") so a
+	// measurement that finishes within the design target is never cut off early, and a run that
+	// legitimately overshoots the target is reported honestly as a timing failure rather than
+	// masked by the handler preempting it first.
+	timeout := s.analystCfg.ReportTimeout
+	if timeout <= 0 {
+		timeout = 240 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
 	res, err := analyst.Report(ctx, s.store, s.analystCfg.Client, kind, s.analystCfg.MissionID,
 		s.analystCfg.Roster, s.analystCfg.Areas, s.analystCfg.RetrievalBound, time.Now())
 	if err != nil {
+		if ctx.Err() != nil {
+			// REVIEW.md Finding 4: never a bare 502 on a timeout — see writeAskTimeout's own
+			// comment; this is /v1/report's analogue, one UNKNOWN line per section.
+			writeReportTimeout(w, kind)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(res)
+}
+
+// writeReportTimeout serves /v1/report's own "not answered in time" shape: every template
+// section, each carrying one UNKNOWN line — report.Sections' own shape, so the client renders it
+// exactly like a real (fully-UNKNOWN) report rather than a special-cased error.
+func writeReportTimeout(w http.ResponseWriter, kind report.Kind) {
+	sections, err := report.Sections(kind)
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		json.NewEncoder(w).Encode(analyst.ReportResult{Kind: string(kind)})
+		return
+	}
+	resultSections := make([]analyst.ReportSection, len(sections))
+	for i, sec := range sections {
+		resultSections[i] = analyst.ReportSection{
+			Field: sec.Field, Label: sec.Label,
+			Lines: []analyst.Line{{Unknown: true, FailedCheck: "not answered in time"}},
+		}
+	}
+	json.NewEncoder(w).Encode(analyst.ReportResult{Kind: string(kind), Sections: resultSections})
 }

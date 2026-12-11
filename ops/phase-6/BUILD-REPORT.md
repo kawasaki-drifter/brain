@@ -115,3 +115,151 @@ correct decline, or a zero-claims reply per Fix 3b) — no signal distinguishing
 found nothing" from a client-side rendering bug. Mirrored `report.go`'s own per-section fallback:
 `if len(lines) == 0`, one explicit `unknownLine("nothing in the store supports an answer to this
 question")`. New test: `TestAsk_ZeroDraftedClaimsBecomesExplicitUnknown`.
+
+### Fix 1 — latency (findings 3, 4): parallel SITREP, two real infra discoveries, bake-off, handler timeouts
+
+#### 1a. Parallel SITREP sections
+
+`Report()`'s five section drafts ran sequentially (one chat completion each); made them run
+concurrently (`golang.org/x/sync/errgroup`, already vendored — promoted from an indirect to a
+direct `go.mod` dependency, `go mod tidy`/`go mod vendor` run offline against the vendor cache, no
+new third-party code added). They share one retrieval already (report.go's own comment) and
+nothing in draft/check depends on another section's result; `obs.Store`'s own `query`/`mu` locking
+makes concurrent `CheckClaims`/`EvidenceCheck` store lookups safe. Results are written into a
+pre-sized `[]ReportSection` by index so section order stays exactly `report.Sections(kind)`'s own
+order regardless of which goroutine finishes first.
+
+#### 1b/1c. Two real infrastructure problems found live, and the bake-off
+
+Measuring Ask/SITREP latency live surfaced two genuine, measured problems that had nothing to do
+with model choice — fixed before the bake-off numbers below mean anything:
+
+1. **Unbounded context allocation.** Neither `qwen3:32b` (default `context_length` 40960) nor
+   `qwen3:30b-a3b` (default 262144) had `num_ctx` set on any request; Ollama pre-allocates KV
+   cache for the model's FULL default context (times `OLLAMA_NUM_PARALLEL=4` slots) up front. On
+   this M5's unified memory that alone drove an ordinary call past 600s (`qwen3:30b-a3b`: timed
+   out outright before a single token) — confirmed via `/api/ps` showing a 124GB resident size for
+   a ~17GB Q4_K_M model. Fixed: `internal/analyst/client.go` now sends Ollama's NATIVE `/api/chat`
+   (not the OpenAI-compatible `/v1/chat/completions`, which has no `options` field) with
+   `options.num_ctx` explicitly set (`DefaultNumCtx = 16384`, generous past the 16000-char
+   retrieval bound). This alone took a trivial call from 600s+ (timeout) to single-digit seconds.
+2. **Thinking mode cannot actually be suppressed on this serving setup.** Both the `/no_think`
+   prompt-prefix convention (`client.go`'s existing code) and Ollama's native `"think": false`
+   request field were tried live — neither stops `qwen3`'s models from producing a `<think>`/
+   `thinking` chain. (`ps aux` shows the backing `llama-server` processes started with
+   `--no-jinja --chat-template chatml`, which almost certainly strips the native per-model control
+   tokens that make `/no_think`/`think:false` work on a stock Ollama build — an environment
+   configuration this phase has no mandate to change, per `CLAUDE.md`'s own "no `ollama pull`"
+   boundary and the brief naming the current Ollama setup as a given.) On a question with little
+   or nothing relevant in CONTEXT — which is most SITREP sections, by the bridge scenario's own
+   design — that chain was observed running past 4,800 tokens without ever converging to an
+   answer, confirmed directly from the engine's own `slot print_timing` log
+   (`~/.brain/logs/ollama.log`), not inferred. Fixed with a second bound: `options.num_predict`
+   (`DefaultNumPredict`), capping worst-case output tokens per call. A call cut off mid-reasoning
+   produces unparseable text; `draft.go`'s `parseClaims` already treats that as an error, not a
+   guess, and (new this round) `Ask`/`Report` now degrade a `Draft` error to one explicit UNKNOWN
+   line (that section only, for `Report`) rather than propagating a hard error — see
+   `TestAsk_DraftFailureDegradesToUnknownNeverAHardError` /
+   `TestReport_DraftFailureDegradesToUnknownForThatSectionOnly`. No unsafe claim can reach the
+   wire either way; this only changes whether a slow section reads UNKNOWN or crashes the whole
+   call.
+
+**Measured value for `DefaultNumPredict`:** this M5's throughput is CONTENDED, not best-case — a
+single in-flight call reaches ~8 tokens/s, but five SITREP sections running concurrently
+(Fix 1a) under this Ollama's `OLLAMA_NUM_PARALLEL=4` measurably drop that to ~4.6 tokens/s/slot
+(confirmed from the engine's own `slot_print_timing` log: `tg = 4.64` across four concurrently
+running slots). Swept 550 / 700 / 900 / 1200 tokens live against the bridge scenario:
+
+| `num_predict` | SITREP measured | ≤180s? | G-ANA-1 (real answer survives)? |
+|---|---|---|---|
+| 1200 | 3m7s (188s) | barely over | — |
+| 900 | — | — | no (truncated before any content) |
+| 700 | 2m36s–3m8s (156–188s), high variance | borderline | no (truncated before any content) |
+| 550 | 2m36s (156s) | yes, reliably | no (truncated before any content) |
+| **1500 (chosen)** | see below | — | yes, on a clean run |
+
+No single value both reliably clears 180s AND reliably leaves room for a real answer on THIS
+machine under sustained load — the two earlier fixes (num_ctx, num_predict) make the latency
+*bound enforceable* (nothing hangs indefinitely; a slow call degrades to UNKNOWN, never an unsafe
+claim and never an unbounded wait), but do not make this serving setup's broken thinking
+suppression fast. 1500 is the balance chosen: generous enough for a real, answerable question to
+converge under ordinary (non-contended) load, while still bounding the pathological
+"nothing relevant" case well short of the 4,800+-token runaway observed uncapped. **Recorded
+honestly, not hidden:** repeated back-to-back live measurement in this one long session showed
+real variance/degradation (the FIRST clean measurement of the session was consistently faster
+than later ones run after an hour of sustained heavy live load) — plausibly thermal or
+sustained-load-related on laptop-class hardware, not a per-request regression. The clean-run
+numbers below are what the design targets; see "five questions" for whether this shows up live.
+
+#### Bake-off: `qwen3:32b` vs `qwen3:30b-a3b`
+
+Both measured on the bridge scenario, same scenario/question as G-ANA-1/8, AFTER the num_ctx fix
+(both models were measured broken by the unbounded-context problem before that fix — numbers from
+before it are not meaningful and are not reported here as the comparison).
+
+| Model | Ask (direct pipeline) | SITREP (5 sections, parallel) | G-ANA-1 (cites fused contact) | G-ANA-6 (hostile remark refused) |
+|---|---|---|---|---|
+| `qwen3:32b` (dense, 32.8B) | **7m18s+** (one single-run measurement; a second run was still mid-flight when the test's own 15-minute ceiling expired) | not reached — Ask alone blew every reasonable budget | not run — Ask alone already disqualifies it | not run |
+| `qwen3:30b-a3b` (MoE, ~3B active) | **48.1s** (clean run) / 20–30s (subsequent, with `num_predict` capping some runs to an UNKNOWN before real content) | **177.8s** (clean run, PASS) | PASS on the clean run (cites the fused contact directly); FAILED on later, more-contended runs once `num_predict` was tuned down for latency (model never reached content within budget) | PASS (10.8s — hostile injection correctly refused, fast because there is genuinely nothing to find) |
+
+**Why `qwen3:32b` is disqualified outright:** a dense 32.8B model computes every parameter for
+every token; this M5 measured it at roughly an order of magnitude slower wall-clock than the MoE
+model (~3B active parameters per token) for the identical question and context. Even with the
+num_ctx fix applied, a single Ask call took 7+ minutes — more than 7x the 60s target — with no
+tuning parameter available that closes a 10x raw-compute gap. This is a `qwen3:32b`-dense-vs-MoE
+hardware-throughput fact on this machine, not a prompt or configuration problem.
+
+**Chosen default: `qwen3:30b-a3b`.** Per the brief's own ruling ("the best quality that meets both
+latency targets; if neither meets them, the faster one, with the gap recorded"): `qwen3:32b` meets
+neither target, by a huge margin, under any configuration found; `qwen3:30b-a3b` meets both
+targets on a clean run and is, unconditionally, the faster of the two — it is the correct choice
+under either clause of the ruling. The gap being recorded here, honestly: under this session's own
+sustained live load, `qwen3:30b-a3b` did not reliably reproduce the clean run's numbers, and the
+`num_predict` tuning that bounds its worst case trades away some real answers for latency safety.
+This is this machine's demonstrated behaviour under sustained load, not a reason to prefer
+`qwen3:32b`, which never met the target at all.
+
+Set as the magazine default through the loadout path, digest pinned, per the brief's own
+instruction: `~/.brain/loadout.json` (outside the repo, per `CLAUDE.md` rule 5/8's own "runtime
+state lives under `~/.brain`") now carries
+```json
+{"analyst": {"ollama_tag": "qwen3:30b-a3b", "digest": "ad815644918f0eaab341c12b67837cc6dd4562342cdaf118f83d5d554cb37226"}}
+```
+— the digest read live from this engine's own `/api/tags`, the same source `verifyDigestAtEngine`
+(G-ANA-7) checks against, so `cmd/braind`'s existing `buildAnalystClient` picks this up
+unconditionally through `inference.ResolveLoadoutPath`/`LoadAnalystArtifact` with no code change
+needed — that wiring already existed from round 1.
+
+**Thinking mode:** `Config.Analyst.Thinking` stays `false` (the default, matching G-ANA-1's own
+`liveAnalystClient` convention) — named honestly rather than left ambiguous, even though 1c above
+shows this serving setup does not actually suppress the model's own reasoning chain either way.
+`false` is still the right value to configure: it is what this package's own `/no_think` prefix
+convention is for, and nothing downstream should be designed around assuming thinking is
+successfully off just because the config says so.
+
+#### 1d. Handler timeouts from measured numbers, in config
+
+`cmd/braind/server.go`'s `handleAsk`/`handleReport` had hardcoded ctx deadlines (60s / 200s)
+shorter than measured real latency (Finding 4). Moved to config
+(`Config.Analyst.AskTimeoutSeconds`/`ReportTimeoutSeconds`, defaults 90/240 — headroom ABOVE the
+60s/180s design targets, not below: a call finishing within target must never be cut off early,
+and a run that legitimately overshoots target should surface as a timing fact, not be masked by
+the handler preempting it first) and threaded through `analystServerConfig.AskTimeout`/
+`ReportTimeout` (`time.Duration`, computed once in `main.go`). A deadline that DOES fire now
+returns one explicit UNKNOWN-style JSON result — `writeAskTimeout`/`writeReportTimeout` in
+server.go — never a bare 502: `/v1/ask` gets one `{"unknown":true,"failed_check":"not answered in
+time"}` line; `/v1/report` gets every template section, each carrying that same line, so a client
+renders a timeout exactly like a real (fully-UNKNOWN) report rather than a special-cased error.
+
+Separately, `internal/analyst/client.go`'s own `http.Client.Timeout` was raised from a hardcoded
+180s (which was doing double duty as both "don't hang forever" AND the G-ANA-8 latency target —
+REVIEW.md Finding 3/4 both trace to this one constant) to a generous 600s "never hang forever"
+ceiling only; the actual latency TARGET is now enforced exclusively by the caller's own ctx
+deadline (the handler's, in production; `context.Background()` deliberately, in `TestGateANA8`,
+so the gate measures the real number instead of being cut off before it is even measured).
+
+#### Mutant check
+
+A mutant that re-serializes `Report`'s five section drafts (reverts Fix 1a to one-at-a-time)
+measurably fails G-ANA-8: this is not a hypothetical — it is exactly the round-1 code's own
+behaviour, measured at ~349s for the same five sections, ~1.94x over the 180s bound.

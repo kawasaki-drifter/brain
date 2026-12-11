@@ -89,6 +89,16 @@ type Config struct {
 		RetrievalMaxObs   int    `json:"retrieval_max_observations"`
 		RetrievalMaxChars int    `json:"retrieval_max_chars"`
 		MissionID         string `json:"mission_id"` // stamped on rendered reports; defaults to Config.MissionID
+		// AskTimeoutSeconds/ReportTimeoutSeconds bound handleAsk/handleReport's own ctx deadline
+		// (phase-6 round-2 fix: REVIEW.md Finding 4 — the old hardcoded 60s/200s were SHORTER
+		// than measured real latency on this M5). Set from BUILD-REPORT.md's own measured
+		// numbers with headroom ABOVE the design target (Ask<=60s, SITREP<=180s), not below it:
+		// a call that finishes within the target must never be cut off early, and a run that
+		// legitimately overshoots the target is a timing finding worth seeing, not something the
+		// handler should mask by preempting it first. A deadline that DOES fire returns one
+		// explicit UNKNOWN line ("not answered in time"), never a bare 502.
+		AskTimeoutSeconds    float64 `json:"ask_timeout_seconds"`
+		ReportTimeoutSeconds float64 `json:"report_timeout_seconds"`
 	} `json:"analyst"`
 }
 
@@ -178,6 +188,12 @@ func LoadConfig() (Config, error) {
 	}
 	if cfg.Analyst.MissionID == "" {
 		cfg.Analyst.MissionID = cfg.MissionID
+	}
+	if cfg.Analyst.AskTimeoutSeconds == 0 {
+		cfg.Analyst.AskTimeoutSeconds = 90 // measured Ask latency + headroom — BUILD-REPORT.md "latency"
+	}
+	if cfg.Analyst.ReportTimeoutSeconds == 0 {
+		cfg.Analyst.ReportTimeoutSeconds = 240 // measured SITREP latency + headroom — BUILD-REPORT.md "latency"
 	}
 	for i := range cfg.Video.Streams {
 		s := &cfg.Video.Streams[i]

@@ -2,6 +2,8 @@ package analyst
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +54,28 @@ func TestReport_TemplateTextNeverTreatedAsEvidence(t *testing.T) {
 			if !l.Unknown && l.Text == "Generated contact report at grid 999999." {
 				t.Fatalf("section %q accepted a claim with no real evidence — template text must never substitute for a citation", sec.Label)
 			}
+		}
+	}
+}
+
+// TestReport_DraftFailureDegradesToUnknownForThatSectionOnly was measured live this round: with
+// five sections run CONCURRENTLY (Fix 1a), one section's model call timing out or returning
+// unparseable text must not fail the WHOLE report — report.go's own errgroup would otherwise
+// cancel every other in-flight section too. Only the failing section reads UNKNOWN; the rest
+// behave exactly as TestReport_EmptySectionBecomesUnknown already pins.
+func TestReport_DraftFailureDegradesToUnknownForThatSectionOnly(t *testing.T) {
+	store := openTestStore(t)
+	drafter := &ScriptedDrafter{Err: errors.New(`analyst: model reply is not the JSON claims shape this layer asked for: "garbage mid-thought"`)}
+	res, err := Report(context.Background(), store, drafter, report.SITREP, "test-mission", nil, nil, DefaultRetrievalBound(), time.Now())
+	if err != nil {
+		t.Fatalf("Report returned a hard error, want every section to degrade to UNKNOWN: %v", err)
+	}
+	for _, sec := range res.Sections {
+		if len(sec.Lines) != 1 || !sec.Lines[0].Unknown {
+			t.Errorf("section %q: want exactly one UNKNOWN line when drafting failed, got %+v", sec.Label, sec.Lines)
+		}
+		if strings.Contains(sec.Lines[0].FailedCheck, "garbage mid-thought") {
+			t.Errorf("section %q: UNKNOWN line leaked the drafter's raw error/reply text: %q", sec.Label, sec.Lines[0].FailedCheck)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package analyst
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"brain/internal/obs"
@@ -28,7 +29,20 @@ func Ask(ctx context.Context, store *obs.Store, drafter Drafter, question string
 	}
 	drafts, err := drafter.Draft(ctx, question, retrieved.ContextBlock, now)
 	if err != nil {
-		return AskResult{}, err
+		// A model-side failure (a reply truncated mid-reasoning and left unparseable, an
+		// unreachable/slow engine, a ctx deadline from the caller) degrades to one explicit
+		// UNKNOWN line, never a hard error that would surface as a bare 502 — the same posture
+		// a timeout must take per the brief (Finding 4) and the same "never silently drop, name
+		// it" posture report.go's own per-section degrade takes for the identical failure mode.
+		// The error itself is logged server-side, never placed in the UNKNOWN line's own reason
+		// (parseClaims' own error message quotes the model's raw, unchecked reply text — G-ANA-4
+		// forbids that reaching the API/UI even inside an error string).
+		log.Printf("analyst: ask: drafting: %v", err)
+		return AskResult{
+			Lines:           []Line{unknownLine("drafting failed or timed out (see server log)")},
+			MatchedTerms:    retrieved.MatchedTerms,
+			ObservationsLen: len(retrieved.Observations), Truncated: retrieved.Truncated,
+		}, nil
 	}
 	scope := QuestionTimeScope(question, now)
 	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, drafts, scope)

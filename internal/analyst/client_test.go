@@ -111,12 +111,7 @@ func TestDraft_ObservationTextNeverInSystemMessage(t *testing.T) {
 			t.Fatal(err)
 		}
 		var resp chatResp
-		resp.Choices = make([]struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		}, 1)
-		resp.Choices[0].Message.Content = `{"claims":[]}`
+		resp.Message.Content = `{"claims":[]}`
 		raw, _ := json.Marshal(resp)
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(raw)
@@ -159,12 +154,7 @@ func TestDraft_StreamIsAlwaysFalse(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		json.Unmarshal(body, &captured)
 		var resp chatResp
-		resp.Choices = make([]struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		}, 1)
-		resp.Choices[0].Message.Content = `{"claims":[]}`
+		resp.Message.Content = `{"claims":[]}`
 		raw, _ := json.Marshal(resp)
 		w.Write(raw)
 	}))
