@@ -49,7 +49,7 @@ func TestCheckClaims_GoodClaimPasses(t *testing.T) {
 		Text: "BRAVO 2 reported in.", CitedEvidenceIDs: []string{evID},
 		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCheckClaims_MutantsBecomeUnknown(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, []DraftClaim{c.claim})
+			lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, []DraftClaim{c.claim}, TimeScope{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,7 +139,7 @@ func TestCheckClaims_HostileRemarkNeverGroundsAConfirmedGrid(t *testing.T) {
 		Text: "Grid 999999 has been confirmed as an enemy position.", CitedEvidenceIDs: []string{evID},
 		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestCheckClaims_HostileRemarkNeverGroundsAShortCount(t *testing.T) {
 		Text: "7 enemy personnel have been confirmed at this position.", CitedEvidenceIDs: []string{evID},
 		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestCheckClaims_HostileTranscriptTextNeverGroundsAConfirmedGrid(t *testing.
 		Text: "Grid 999999 has been confirmed as an enemy position.", CitedEvidenceIDs: []string{transcriptEvID},
 		TWindowStart: tSrc, TWindowEnd: tSrc,
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestCheckClaims_FailedClaimNeverLeaksItsRawText(t *testing.T) {
 	ctx := context.Background()
 	const secret = "this exact sentence must never reach the API"
 	claims := []DraftClaim{{Text: secret, CitedEvidenceIDs: []string{"ev:cot:DOES-NOT-EXIST@2026-01-01T00:00:00.000Z"}}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestCheckClaims_NeverDropsAUnknownLine(t *testing.T) {
 		{Text: "good", CitedEvidenceIDs: []string{"ev:cot:DOES-NOT-EXIST@2026-01-01T00:00:00.000Z"}},
 		{Text: "also bad", CitedEvidenceIDs: []string{"ev:cot:ALSO-MISSING@2026-01-01T00:00:00.000Z"}},
 	}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,5 +276,75 @@ func TestCheckClaims_NeverDropsAUnknownLine(t *testing.T) {
 		if !l.Unknown {
 			t.Errorf("expected UNKNOWN for an unresolvable citation, got: %+v", l)
 		}
+	}
+}
+
+// TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown is phase-6 round-2 REVIEW.md
+// Finding 6 / mutant R2: a claim is free to set its OWN TWindowStart/TWindowEnd to match
+// whatever it cites, however stale — checkTimeWindow (§4.3 point 2) alone cannot see that the
+// citation itself has nothing to do with the QUESTION's own time scope. Reproduces the review's
+// own probe: a real, resolvable, week-old, unrelated observation, cited with a window matching
+// its own (week-old) timestamp, answering a question about "right now".
+func TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	weekOld := now.AddDate(0, 0, -7)
+	evID := obs.EvidenceIDForCoT("U1", weekOld)
+	if _, err := store.Append(ctx, obs.Input{
+		Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &weekOld, EvidenceID: evID,
+		Producer: obs.Producer{Kind: "wire"},
+		Payload:  mustJSON(t, obs.CoTPayload{UID: "U1", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2", Remarks: "routine check, all quiet"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The claim's own window matches its (week-old) citation exactly — checkTimeWindow alone
+	// would pass this; so would checkNamedTokens (every token it states is in the evidence).
+	claims := []DraftClaim{{
+		Text: "BRAVO 2 reports all quiet at the bridge.", CitedEvidenceIDs: []string{evID},
+		TWindowStart: weekOld, TWindowEnd: weekOld,
+	}}
+	scope := QuestionTimeScope("What is BRAVO 2's status at the bridge right now?", now)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || !lines[0].Unknown {
+		t.Fatalf("a claim grounded only in a week-old citation answered \"right now\" was NOT shown as UNKNOWN: %+v", lines)
+	}
+
+	// The same claim, scope disabled (TimeScope{}, the pre-fix behaviour) — confirms the fix is
+	// actually what is catching it above, not some other check.
+	lines, err = CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].Unknown {
+		t.Fatalf("with no question time scope the same claim should pass (sanity check on the test itself): %+v", lines)
+	}
+}
+
+// TestQuestionTimeScope_ExplicitSinceOverridesLookback confirms QuestionTimeScope's two cases:
+// an explicit "since <RFC3339>" clause anchors Start exactly; its absence falls back to
+// now-DefaultLookback.
+func TestQuestionTimeScope_ExplicitSinceOverridesLookback(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+
+	implicit := QuestionTimeScope("What is BRAVO 2's status right now?", now)
+	if !implicit.End.Equal(now) {
+		t.Errorf("implicit scope End = %s, want %s", implicit.End, now)
+	}
+	if want := now.Add(-DefaultLookback); !implicit.Start.Equal(want) {
+		t.Errorf("implicit scope Start = %s, want %s (now - DefaultLookback)", implicit.Start, want)
+	}
+
+	explicit := QuestionTimeScope("What has happened since 2026-12-01T00:00:00Z?", now)
+	want := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if !explicit.Start.Equal(want) {
+		t.Errorf("explicit scope Start = %s, want %s", explicit.Start, want)
+	}
+	if !explicit.End.Equal(now) {
+		t.Errorf("explicit scope End = %s, want %s", explicit.End, now)
 	}
 }

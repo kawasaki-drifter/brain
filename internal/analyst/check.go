@@ -6,10 +6,45 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"brain/internal/fuse"
 	"brain/internal/obs"
 )
+
+// TimeScope anchors the QUESTION's own time scope — never the claim's own self-declared window,
+// which is exactly what REVIEW.md Finding 6 / mutant R2 showed a claim is free to set to match
+// whatever stale thing it cites. The zero value (both fields zero) means "no scope restriction",
+// so existing callers that are not themselves testing this check (direct CheckClaims unit tests)
+// are unaffected by its addition.
+type TimeScope struct {
+	Start, End time.Time
+}
+
+// DefaultLookback bounds the implicit "now" scope's own look-back (brief: "'now' = the op's
+// latest observation time, with a configured look-back") when the question states no explicit
+// time. Generous past this phase's own demo scenarios' whole span (bridge/AU-AIR events are
+// minutes apart, not hours), while still catching a week-old citation the way REVIEW.md's own R2
+// probe did.
+const DefaultLookback = 24 * time.Hour
+
+// QuestionTimeScope derives the question's own time scope for CheckClaims: an explicit
+// "since <RFC3339>" clause (sinceRe, retrieve.go's own regex — reused, not re-derived, since this
+// is literally the same clause Retrieve already parses out of the same question string) anchors
+// Start; otherwise Start defaults to now minus DefaultLookback. End is always now — Ask/Report's
+// own "as of" anchor, which the brief's "the op's latest observation time" already names (see
+// ask.go/report.go's own now parameter and the gate's own callTime.Add(time.Minute) convention).
+// Report has no user-supplied question text; passing "" here correctly falls through to the
+// implicit, lookback-bounded scope.
+func QuestionTimeScope(question string, now time.Time) TimeScope {
+	start := now.Add(-DefaultLookback)
+	if m := sinceRe.FindStringSubmatch(question); m != nil {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSuffix(m[1], "Z")+"Z"); err == nil {
+			start = t
+		}
+	}
+	return TimeScope{Start: start, End: now}
+}
 
 // Line is what CheckClaims returns and the ONLY shape that may cross into /v1/ask, /v1/report or
 // the UI (G-ANA-4) — a draft claim that passed internal/fuse.EvidenceCheck, or an UNKNOWN line
@@ -35,7 +70,14 @@ type Line struct {
 // inspects, but the claim is NEVER appended to store (these are ephemeral answers; see
 // obs.InsightAskClaim's own doc comment). model/digest attribute the claim to the analyst that
 // drafted it, carried for logging/BUILD-REPORT.md measurement — not written anywhere persistent.
-func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, claims []DraftClaim) ([]Line, error) {
+//
+// scope is the QUESTION's own time scope (QuestionTimeScope) — checked against what each claim
+// actually CITES, never against the claim's own self-declared TWindowStart/TWindowEnd (that is
+// §4.3 point 2 / checkTimeWindow's job, and is a different, internally-consistent-only check a
+// claim is free to game by picking its own window to match a stale citation — REVIEW.md Finding
+// 6 / mutant R2). The zero value (TimeScope{}) disables this check entirely, for callers not
+// themselves testing it.
+func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, claims []DraftClaim, scope TimeScope) ([]Line, error) {
 	out := make([]Line, 0, len(claims))
 	for _, c := range claims {
 		payload := obs.InsightPayload{
@@ -51,6 +93,9 @@ func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, cl
 		res, err := fuse.EvidenceCheck(ctx, store, candidate)
 		if err == nil && res.OK {
 			res, err = checkFreeTextLaundering(ctx, store, c)
+		}
+		if err == nil && res.OK {
+			res, err = checkQuestionTimeScope(ctx, store, c, scope)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("analyst: evidence check: %w", err)
@@ -129,6 +174,36 @@ func checkFreeTextLaundering(ctx context.Context, store *obs.Store, c DraftClaim
 				"claim names %q, which appears only in free-text remarks or unparsed transcript prose, "+
 					"not in any cited observation's structured fields — a sentence embedded in untrusted "+
 					"text is not itself a measurement (analyst injection guard)", tok)}, nil
+		}
+	}
+	return fuse.CheckResult{OK: true}, nil
+}
+
+// checkQuestionTimeScope is the Finding-6/mutant-R2 fix: every observation a claim cites must
+// fall within the QUESTION's own time scope (scope), not merely within the claim's own declared
+// window (checkTimeWindow's job, upstream in fuse.EvidenceCheck). A real, resolvable, but stale
+// citation — outside the asked-about scope — is refused here and named as stale, even though
+// checkTimeWindow and checkNamedTokens both already passed it (the claim set its own window to
+// match the stale citation, which is exactly the laundering checkTimeWindow alone cannot see).
+func checkQuestionTimeScope(ctx context.Context, store *obs.Store, c DraftClaim, scope TimeScope) (fuse.CheckResult, error) {
+	if scope.Start.IsZero() && scope.End.IsZero() {
+		return fuse.CheckResult{OK: true}, nil
+	}
+	for _, id := range c.CitedEvidenceIDs {
+		cited, err := store.ByEvidenceID(ctx, id)
+		if err != nil {
+			return fuse.CheckResult{}, err
+		}
+		for _, o := range cited {
+			t := o.TReceipt
+			if o.TSource != nil {
+				t = *o.TSource
+			}
+			if t.Before(scope.Start) || t.After(scope.End) {
+				return fuse.CheckResult{OK: false, Failed: fmt.Sprintf(
+					"cited observation %s at %s falls outside the question's own time scope [%s, %s] — stale citation (analyst question-time-scope check)",
+					o.EvidenceID, t, scope.Start, scope.End)}, nil
+			}
 		}
 	}
 	return fuse.CheckResult{OK: true}, nil

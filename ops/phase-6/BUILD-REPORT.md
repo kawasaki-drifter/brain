@@ -74,6 +74,40 @@ array or object) still errors, unchanged. New tests in `draft_test.go` cover `{}
 `{"claims":[]}`, a bare array, a wrapped array, non-JSON prose (still errors), and a
 wrongly-typed `claims` field (still errors, so this did not become "anything goes").
 
+### Fix 2b — a claim's window was checked only against its own citation, never the question (Finding 6 / mutant R2)
+
+`checkTimeWindow` (§4.3 point 2) only ever asked whether a claim's self-declared
+`TWindowStart`/`TWindowEnd` contains its own cited observations' times — a claim is free to set
+that window to match whatever it cites, however stale, so a real, resolvable, week-old,
+unrelated observation could be cited with a matching (week-old) window and read as a current,
+grounded answer to "what is the status right now".
+
+Added `TimeScope{Start, End time.Time}` and `QuestionTimeScope(question, now)` in
+`internal/analyst/check.go`: an explicit `since <RFC3339>` clause in the question (reusing
+`retrieve.go`'s own `sinceRe` — the identical clause Retrieve already parses, not re-derived)
+anchors `Start`; otherwise `Start` defaults to `now - DefaultLookback` (24h, generous past the
+demo scenarios' own minutes-apart span, still short enough to catch a week-old citation).
+`End` is always `now` — the same anchor Ask/Report already receive and the brief's own "the op's
+latest observation time". `CheckClaims` gained a `scope TimeScope` parameter and a new
+`checkQuestionTimeScope` step, run after `fuse.EvidenceCheck` and `checkFreeTextLaundering` both
+already passed: every cited observation's own `t_source`/`t_receipt` (not the claim's declared
+window) must fall inside `scope`, or the claim is UNKNOWN naming it a stale citation. The zero
+value `TimeScope{}` disables the check (used by existing unit tests not themselves exercising it).
+
+`Ask` computes `scope := QuestionTimeScope(question, now)`. `Report` has no user-supplied question
+text, so it computes `QuestionTimeScope("", now)` once per call (shared across every section) —
+the implicit, lookback-bounded case. `gate_ask_test.go`/`gate_report_test.go` call `Ask`/`Report`
+directly, never `CheckClaims`, so their already-committed signatures needed no change.
+
+Updated `docs/design/observation-and-evidence.md` §4.3: extended point 3's text for the short-count
+addition (Fix 2a) and added point 5 for the question-time-scope check, both with the Kind/package
+scoping spelled out.
+
+New tests: `TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown` (reproduces REVIEW.md's own
+R2 probe — passes WITH the question scope wired in, and confirms-by-contrast that the identical
+claim passes with no scope, proving the fix is what catches it) and
+`TestQuestionTimeScope_ExplicitSinceOverridesLookback`.
+
 ### Fix 3a — `/v1/ask` had no explicit UNKNOWN fallback on zero claims (Finding 7)
 
 `Ask` returned `AskResult{Lines: []Line{}, ...}` whenever the drafter produced zero claims (a

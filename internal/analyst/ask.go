@@ -30,7 +30,8 @@ func Ask(ctx context.Context, store *obs.Store, drafter Drafter, question string
 	if err != nil {
 		return AskResult{}, err
 	}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, drafts)
+	scope := QuestionTimeScope(question, now)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, drafts, scope)
 	if err != nil {
 		return AskResult{}, err
 	}

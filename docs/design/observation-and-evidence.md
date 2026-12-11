@@ -134,12 +134,32 @@ both doors give the same picture (demo step 2) and how it de-duplicates when bot
 
 1. Every cited evidence ID resolves in the store.
 2. The claim's time window contains every cited observation's `t_source` (or `t_receipt` when null).
-3. Every grid, callsign, count and number in the claim appears in a cited observation's payload.
+3. Every grid, callsign, count and number in the claim appears in a cited observation's payload —
+   including a short, 1–2 digit numeral stated as a bare digit rather than spelled out (phase-6
+   round-2: a model drafting a short count, e.g. "7 dismounted personnel", is far more natural
+   English than spelling it out, and had nothing standing between it and the screen before this
+   addition). This extension applies only to a model-drafted claim (`ask_claim`/`report_claim`,
+   `internal/analyst.CheckClaims`'s own layer on top of `internal/fuse.EvidenceCheck`) — never to
+   `internal/fuse`'s own deterministically-computed insight kinds (`fused_contact`,
+   `net_silent`, `feed_stale`, ...), which legitimately state a small number the package itself
+   computed (a corroboration count, a duration) with no reason to appear verbatim in any cited
+   observation; point 4 already polices a fused claim's own computed numbers by value comparison,
+   not by lexical lookup.
 4. A claim that joins two lanes names the join: distance in metres and time gap in seconds, computed, not
    generated.
+5. (phase-6 round-2, `internal/analyst.CheckClaims` only) Every observation a claim cites must also fall
+   within the QUESTION's own time scope — explicit times stated in the question (an inherited
+   "since `<RFC3339 timestamp>`" clause), or, absent one, "now" = the call's own `now` anchor minus a
+   configured look-back (`internal/analyst.DefaultLookback`). This is checked against what the claim
+   actually CITES, never against the claim's own self-declared time window from point 2 — a claim is
+   free to set that window to match whatever it cites, however stale, which is exactly how a real,
+   resolvable, but out-of-scope citation (e.g. a week-old, unrelated observation) could otherwise be
+   laundered as a current, grounded answer to "what is the status right now". A claim that fails this
+   is shown as UNKNOWN, named as a stale citation.
 
 A claim that fails any of these is shown as UNKNOWN with the failed check named. This runs on the inherited
 `api/envelope` claim and class shapes; class `measured` requires checks 1–3, a fused claim is `computed`.
+Point 5 is additional to measured's own requirement, not a substitute for it.
 
 ## 5. Gate properties for phase 2
 

@@ -51,6 +51,12 @@ func Report(ctx context.Context, store *obs.Store, drafter Drafter, kind report.
 		return ReportResult{}, err
 	}
 
+	// A report has no user-supplied question text, so its scope is always the implicit "now" case
+	// — QuestionTimeScope("", now) falls straight through to [now-DefaultLookback, now], one
+	// shared anchor for every section, the same "as of" instant report.Render stamps on the
+	// document.
+	scope := QuestionTimeScope("", now)
+
 	filled := map[string]string{}
 	var resultSections []ReportSection
 	for _, sec := range sections {
@@ -58,7 +64,7 @@ func Report(ctx context.Context, store *obs.Store, drafter Drafter, kind report.
 		if err != nil {
 			return ReportResult{}, fmt.Errorf("analyst: report: drafting section %q: %w", sec.Label, err)
 		}
-		lines, err := CheckClaims(ctx, store, obs.InsightReportClaim, drafts)
+		lines, err := CheckClaims(ctx, store, obs.InsightReportClaim, drafts, scope)
 		if err != nil {
 			return ReportResult{}, fmt.Errorf("analyst: report: checking section %q: %w", sec.Label, err)
 		}
