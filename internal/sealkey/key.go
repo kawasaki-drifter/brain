@@ -78,8 +78,8 @@ func newSoftwareKeySource(runDir, missionID string, seErr error) (*softwareKeySo
 	}
 	path := filepath.Join(runDir, "software-key."+missionID+".dev")
 	s := &softwareKeySource{path: path, seErr: seErr}
-	if b, err := os.ReadFile(path); err == nil && len(b) == 32 {
-		s.dek = b
+	if b, err := os.ReadFile(path); err == nil && len(b) == 64 {
+		s.dek = unwrapSoftware(b)
 		return s, nil
 	}
 	dek := make([]byte, 32)
@@ -104,6 +104,18 @@ func wrapSoftware(dek []byte) []byte {
 		out[i] = dek[i] ^ mask[i]
 	}
 	return append(out, mask[:]...)
+}
+
+// unwrapSoftware reverses wrapSoftware: b is the 64-byte (masked-DEK || mask) pair wrapSoftware
+// writes to disk. The mask is stored in plain alongside the masked bytes (this is a dev
+// convenience, not a security boundary — see Mode()), so recovering the DEK is a direct XOR with
+// no re-derivation needed.
+func unwrapSoftware(b []byte) []byte {
+	dek := make([]byte, 32)
+	for i := range dek {
+		dek[i] = b[i] ^ b[32+i]
+	}
+	return dek
 }
 
 func (s *softwareKeySource) DEK() ([]byte, error) {
