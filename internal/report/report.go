@@ -49,7 +49,7 @@ func Sections(kind Kind) ([]SectionSpec, error) {
 			{"Situation", "Situation", "Summarise the current tactical situation: where is the operation and what is happening."},
 			{"FriendlyForces", "Friendly Forces", "What friendly callsigns have reported their position or status, and where/when."},
 			{"Contacts", "Enemy / Contacts", "What contacts, vehicles or persons of interest have been reported or detected, where and when."},
-			{"VehiclesOccupancy", "Vehicles & Occupancy", "For every reported or detected vehicle, how many personnel (occupancy) does the evidence show inside or near it."},
+			{"VehiclesOccupancy", "Vehicles & Occupancy", "For every reported or detected vehicle, how many personnel are currently ABOARD or INSIDE it right now — not nearby, not dismounted, not escorting it on foot. Only answer if a cited observation states a count of personnel actually inside the vehicle at the time reported; otherwise there is nothing to say."},
 			{"Comms", "Communications / Net Status", "What is the status of the voice net and any video/sensor feeds — silent, stale, or active."},
 		}, nil
 	case SPOTREP:

@@ -97,6 +97,23 @@ gate-phase5: gate-phase4
 	./scripts/netaudit-scope.sh
 	@echo "gate-phase5: ALL GREEN"
 
+# make gate-phase6: one command — G-ANA-2/3/4/7/9 (internal/gate/gate_ask_test.go,
+# gate_report_test.go) are hermetic: they drive internal/analyst's REAL code (Retrieve,
+# CheckClaims, Ask, Report) over a hand-built store with analyst.ScriptedDrafter (the brief's own
+# "stub analyst"), the same doors-against-doubles split every earlier phase's gate already takes.
+# G-ANA-1/5/6/8 are live against brain's own Ollama at 127.0.0.1:11435 with qwen3:32b — an
+# environment precondition exactly like gate-phase3/4/5's own model files; SKIP (not fail), loudly,
+# if that Ollama is unreachable. The -timeout is raised well past go test's 10-minute default:
+# G-ANA-8 alone drives six sequential live chat completions (one Ask, five SITREP sections) at
+# ~60-90s each on this M5, and the package runs every other live G-ANA test in the same process
+# first. netaudit-scope.sh runs again here (see gate-phase2's comment) so the whole-closure audit
+# also covers internal/analyst's new Ollama client (loopback-only by construction, digest-pinned
+# and verified against the live engine, G-ANA-7) on a bare `make gate-phase6`.
+gate-phase6: gate-phase5
+	$(GO) test ./internal/gate/... -run 'TestGateANA' -v -timeout 1800s
+	./scripts/netaudit-scope.sh
+	@echo "gate-phase6: ALL GREEN"
+
 testbed-up:
 	./scripts/testbed-up.sh
 
