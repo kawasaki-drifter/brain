@@ -23,9 +23,13 @@ patrol:
 # brain's WHOLE product closure (every go list -deps ./cmd/braind/... package, union cmd/rfdetr),
 # which already includes the TAK and Kafka doors this phase owns — see ops/phase-4/BUILD-REPORT.md
 # "Round 3" for why the scope is whole-closure, not per-door.
+# The -run pattern is anchored to this phase's own tests (TestGateOBS*, TestGateEV3), not a bare
+# 'Gate' substring — a bare pattern matches every later phase's TestGate* too, including phase 6's
+# live, slow G-ANA tests, which blew gate-phase2's unmodified 10-minute go-test default and failed
+# the whole gate-phaseN chain before it ever reached its own slow step (phase-6 REVIEW.md Finding 2).
 gate-phase2: build vet
 	@test -f testdata/patrol/cot.xml || $(MAKE) patrol
-	$(GO) test ./internal/... -run 'Gate' -v
+	$(GO) test ./internal/... -run '^TestGateOBS|^TestGateEV3' -v
 	./scripts/gate-iso1.sh
 	./scripts/gate-prd1.sh
 	./scripts/netaudit-scope.sh
