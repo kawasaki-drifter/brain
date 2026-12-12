@@ -125,7 +125,7 @@ code, .mono { font-family: "IBM Plex Mono", monospace; }
 }
 
 /* --- Op surface --- */
-#surface-op { display: flex; }
+#surface-op:not([hidden]) { display: flex; }
 #map-area { flex: 1; position: relative; }
 canvas#map { display: block; position: absolute; inset: 0; }
 #legend { position: absolute; bottom: 8px; left: 10px; font-size: 11px; color: var(--dim); z-index: 2; }
@@ -182,7 +182,7 @@ canvas#map { display: block; position: absolute; inset: 0; }
 .page .empty-note { color: var(--dim); font-style: italic; padding: 10px 0; }
 
 /* --- Replay surface --- */
-#surface-replay { display: flex; flex-direction: column; }
+#surface-replay:not([hidden]) { display: flex; flex-direction: column; }
 #replay-controls {
   flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 10px 16px;
   background: var(--panel); border-bottom: 1px solid var(--line);

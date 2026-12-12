@@ -488,3 +488,59 @@ enforcement and no `netaudit-allow` marker — fixed to refuse non-loopback the 
 was even built — the audit script did exactly the job it exists to do.
 
 Status: done.
+
+## Step 8 — screenshots, and a real bug the screenshots caught
+
+Five surfaces, `ops/phase-7/screenshots/*.png` (180KB total), captured via `chromedp.
+CaptureScreenshot()` against a seeded `httptest.Server` (the SAME `newServer` the gate tests and
+`braind` itself run — not a mockup): `op-surface.png` (map with BRAVO 2's CoT track, a
+geo-registered "Car" detection, the `new_contact` insight with its teal `MEASURED` badge),
+`replay-surface.png` (scrubber, 1×/4×/16× controls, insights/transcript columns — shown at the
+start of the range, before the seeded contact, honestly reading "no insights by this time"),
+`feeds-surface.png` (the per-door table headers; no doors wired into this particular seeded
+server, so the body is empty — an honest empty state, not a staged one), `system-surface.png`
+(DEK custody mode, brain's own Ollama reachability, an honest "no loadout provisioned" message
+since the test server has none pinned), `provision-surface.png` (the speaker↔callsign bindings,
+the "bridge" named area, the configured video stream).
+
+**Taking these screenshots caught a real CSS bug**: `#surface-op { display: flex; }` and
+`#surface-replay { display: flex; flex-direction: column; }` are ID selectors, which beat
+`.surface[hidden] { display: none; }`'s class+attribute specificity — so setting `.hidden = true`
+on the Op or Replay surface via `selectSurface()` never actually hid them; switching to System
+showed the System page's content with the Op surface's Ask box and the Replay surface's scrubber
+bar both still visibly stacked on top, from whichever surfaces had been visited before. First
+screenshot (`system-surface.png`, pre-fix, not committed) showed this directly. Fixed by changing
+both rules to `#surface-op:not([hidden]) { display: flex; }` / `#surface-replay:not([hidden])
+{ ... }`, so the "shown" rule and `.surface[hidden]`'s "hidden" rule are mutually exclusive by
+selector match rather than competing on cascade specificity. Re-screenshotted clean after the
+fix; `TestGateUI1`/`TestGateUI2` both still pass (they do not depend on this CSS, since they
+check the DOM's text content and network log, not layout — this bug was purely visual/structural,
+never a rendering-safety regression, but a real one a reviewer opening the page by hand would
+have hit immediately on the System/Provision/Feeds surfaces after visiting Op or Replay first).
+
+## Demo runbook dry-run
+
+`make demo` run from cold, full walkthrough exercised against the live stack (Step 6 above has
+the detailed trail): containers up, `braind` up, AU-AIR video connected and detecting with the
+fine-tuned model, CoT and voice net landed, Q1/Q2/Q4 each verified correct across 5 consecutive
+live attempts, SITREP verified structurally honest (cited-or-UNKNOWN, never silently dropped),
+PDF export verified separately (Step 4), Replay surface verified against the live run (G-REP-1).
+`make demo-down` tears down cleanly. Total wall time for the dry run, container pulls already
+warm: under 2 minutes to a fully answerable store.
+
+## Summary
+
+All six brief items delivered: the Instrument shell (bundled fonts, grounding badges, strict CSP,
+4 new surfaces), replay (scrubber + 1×/4×/16×, reusing the live code path exactly), PDF export
+(every line incl. UNKNOWN, inline keyframes, synthetic-data header), the AU-AIR fine-tuned
+detector (flight-disjoint split, honestly-reported mixed result — strong on Car/Truck/Van, open
+on the rest — digest-pinned through the magazine), the demo runbook and `make demo`, and
+`make gate-phase7` (G-UI-1/2, G-REP-1, G-PDF-1, G-DET-1, G-DEMO-1, all green, four of five
+mutant-tested live). Two real bugs were found and fixed along the way that were not in the
+original scope: `probeOllama`'s missing loopback enforcement (caught by `netaudit-scope.sh`) and
+the Op/Replay surface `display` CSS-specificity bug (caught by taking the screenshots this report
+itself required). One real, root-caused, honestly-recorded limit remains open for a later round:
+SITREP's broad, unscoped per-section questions do not benefit from the same area-term retrieval
+narrowing Q1 does, and reliably return UNKNOWN for Situation/Contacts in the full combined demo
+scenario — a property of `internal/report`/`internal/analyst/retrieve.go`, both phase-6-frozen,
+not touched this phase.
