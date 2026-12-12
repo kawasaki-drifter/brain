@@ -188,3 +188,22 @@ demo:
 
 demo-down:
 	./scripts/demo-down.sh
+
+# make gate-phase7: the shell (G-UI-1/2), replay (G-REP-1), PDF export (G-PDF-1), the fine-tuned
+# detector (G-DET-1) and the demo (G-DEMO-1). The hermetic Go tests run first — G-UI-1/2 drive a
+# real headless Chrome (chromedp) against cmd/braind's own handler over an httptest.Server;
+# G-REP-1/G-PDF-1 live in cmd/braind for the same reason (both need its unexported newServer/
+# renderReportPDF); G-DET-1 splits across services/detect (digest/fails-closed, against the real
+# fine-tuned model) and internal/gate (the flight-disjoint no-leak check, against the real
+# generated dataset) — all four SKIP (not fail) when their on-disk artifact precondition is
+# absent, the same posture gate-phase3/4/5's own model-file preconditions already take.
+# G-DEMO-1 is live and non-hermetic (real containers, real Ollama, real `make demo`) — the same
+# posture scripts/gate-video-live.sh already takes for G-VID-3/6 — and is NOT run by `go test`;
+# it is its own script because it drives `make demo`/`make demo-down` directly.
+gate-phase7: gate-phase6
+	$(GO) test ./cmd/braind/... -run 'TestGateUI1|TestGateUI2|TestGateREP1|TestGatePDF1' -v -timeout 300s
+	$(GO) test ./services/detect/... -run 'TestClient_FineTunedModel' -v -timeout 60s
+	$(GO) test ./internal/gate/... -run 'TestGateDET1' -v -timeout 60s
+	./scripts/gate-demo-live.sh
+	./scripts/netaudit-scope.sh
+	@echo "gate-phase7: ALL GREEN"

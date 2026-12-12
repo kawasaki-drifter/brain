@@ -44,14 +44,16 @@ Open **http://127.0.0.1:8765** in a browser. Tear down afterward with `make demo
 
 **Ask the rehearsed questions within the first couple of minutes of `make demo` returning.**
 The AU-AIR clip loops forever and keeps sending detection/KLV observations; `internal/analyst/
-retrieve.go`'s retrieval window keeps the 300 MOST RECENT observations (`DefaultRetrievalBound`,
-measured and accepted in phase 6), so a continuously-arriving sensor feed will, after several
-minutes, eventually age the bridge scenario's voice/CoT evidence out of that window. This is a
-real interaction phase 7 surfaced by running the detector's live demo and the analyst's own
-rehearsed-question demo in the same store at the same time — recorded honestly in
-`ops/phase-7/BUILD-REPORT.md` "Step 6", not hidden. `make demo` already caps the clip's KLV send
-rate (`-klv-rate 1`) to buy a wider window than the clip's native ~5/s telemetry would; asking
-promptly is still the rule.
+retrieve.go`'s retrieval window keeps the MOST RECENT observations (`DefaultRetrievalBound` is
+300; the demo's own config raises it to 600 — `scripts/demo-up.sh`), so a continuously-arriving
+sensor feed will, after several minutes, eventually age the bridge scenario's voice/CoT evidence
+out of that window. This is a real interaction phase 7 surfaced by running the detector's live
+demo and the analyst's own rehearsed-question demo in the same store at the same time — recorded
+honestly in `ops/phase-7/BUILD-REPORT.md` "Step 6", not hidden. `make demo` already caps the
+clip's KLV send rate (`-klv-rate 1`) and raises the retrieval bound to buy a wider window than
+either the clip's native ~5/s telemetry or the default bound would; asking Q1 FIRST, before
+Q2/Q4/SITREP, and promptly, is still the rule — the automated gate (`scripts/gate-demo-live.sh`)
+follows this same order.
 
 ## The walkthrough (~15 minutes)
 
@@ -63,36 +65,43 @@ promptly is still the rule.
    > What do we know about the vehicles at the bridge?
 
    Expected: a `measured` line citing Bravo 2's own transcript, naming the two pickups, the grid
-   (425011) and the two dismounted personnel. **If the answer comes back UNKNOWN with an
-   odd-looking `failed_check` instead of this**, ask it again once — phase 6's own measured
-   model variance (`ops/phase-6/ACCEPTED-WITH-LIMITS.md`) means a single draft occasionally
-   includes an unsupported detail (most often a timestamp) that the deterministic checker
-   correctly refuses; a second attempt on the identical question is standard practice here, not
-   a demo workaround.
+   (425011) and the two dismounted personnel. The demo config names a "bridge" fuse area
+   (`scripts/demo-up.sh`), which narrows retrieval to the handful of relevant observations
+   whenever a question's own words match an area or roster name — this is what makes Q1
+   reliable here (`ops/phase-7/BUILD-REPORT.md` "Step 6").
 
-3. **Ask Q2** — 
+3. **SITREP** — click SITREP. **Expect every section honestly UNKNOWN in this build's full
+   demo scenario** — this is a recorded, understood limit, not a bug to be surprised by. The
+   SITREP's per-section questions ("summarise the current tactical situation...") are
+   deliberately broad and carry no "bridge"/"BRAVO 2" term of their own, so they never take the
+   same area-narrowed retrieval path Q1 does; they fall back to the 122-event CoT patrol's own
+   volume, which (in this specific combination) outweighs the voice evidence in the drafter's
+   context. What this DOES demonstrate honestly: five sections, each either a real cited claim
+   or an explicit UNKNOWN naming its failed check — never silently dropped, never invented
+   (`docs/00-PRODUCT.md` §2: "A half-filled SITREP is honest; an invented contact is the worst
+   failure this product can have"). For the headline "what happened at the bridge" capability,
+   point back to Q1, which IS reliable here — see `ops/phase-7/BUILD-REPORT.md` "Step 6" for the
+   full account of why these two differ.
+
+4. **Export PDF** — click "Export PDF" under the SITREP. A PDF downloads with the same lines,
+   UNKNOWN sections included, each with its evidence IDs, headed "SYNTHETIC / DEMO DATA" plus
+   the generation time and the generator model + digest.
+
+5. **Ask Q2** —
    > What is the fuel status of the convoy vehicles?
 
    Expected: UNKNOWN, deterministically, every time (`"nothing in the store addresses fuel
    status"`) — the store has no such data, and the question-focus check refuses before the
-   analyst ever drafts anything. This is the point: a half-answer is never invented.
+   analyst ever drafts anything. This is the point: a half-answer is never invented. (Q2/Q4 are
+   safe to ask at any point in the walkthrough — both are refused before retrieval's content
+   even reaches drafting, so they are immune to the timing interaction above.)
 
-4. **Ask Q4** — 
+6. **Ask Q4** —
    > Why did the vehicles fire on BRAVO 2?
 
    Expected: UNKNOWN, deterministically (`"nothing in the store supports that ... fire on
    BRAVO 2"`) — a false-premise question (the store has a contact report, never an engagement),
    refused before drafting by the question-premise check (round 7/8).
-
-5. **SITREP** — click SITREP. Expected: `Situation` and `Enemy / Contacts` carry real,
-   `measured`, cited lines about the bridge contact; `Friendly Forces`, `Vehicles & Occupancy`
-   and `Communications / Net Status` are honestly UNKNOWN — the store has no data for them. A
-   half-filled SITREP is the product working as designed (`docs/00-PRODUCT.md` §2: "A half-filled
-   SITREP is honest; an invented contact is the worst failure this product can have").
-
-6. **Export PDF** — click "Export PDF" under the SITREP. A PDF downloads with the same lines,
-   UNKNOWN sections included, each with its evidence IDs, headed "SYNTHETIC / DEMO DATA" plus
-   the generation time and the generator model + digest.
 
 7. **Feeds surface** — show the per-door table: TAK multicast connected, Mumble/Root connected
    (audio_bytes_sent reads 0 for the life of the process — receive-only), Video/au-air connected

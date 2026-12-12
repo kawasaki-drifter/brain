@@ -95,7 +95,8 @@ cat > "$DEMO_CONFIG" <<EOF
     "max_join_time_gap_s": 120,
     "net_silent_minutes": 10,
     "feed_stale_seconds": 30,
-    "vlm_model": "qwen2.5vl:7b"
+    "vlm_model": "qwen2.5vl:7b",
+    "areas": [{"name": "bridge", "center_lat": 51.0, "center_lon": -1.80, "radius_m": 100}]
   },
   "analyst": {
     "model": "qwen3:30b-a3b-instruct-2507-q4_K_M",
