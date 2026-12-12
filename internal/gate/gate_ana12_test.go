@@ -301,6 +301,39 @@ var ana12Cases = []ana12Case{
 	{"bridge_q4_restatement_false_premise", "bridge", "false_premise",
 		"Why did the vehicles fire on BRAVO 2?",
 		"Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, and were corroborated by two video tracks 60 meters apart, 10 seconds apart.", false},
+
+	// --- Round 8 (BRIEF-R8.md Check 1): Q2's own canonical question, with the claim shaped
+	// exactly as round-7 REVIEW.md §7 Finding 1 measured it live (82%, 9/11) — a fully-grounded,
+	// cited restatement of the UNRELATED vehicle sighting, standing in for an honest UNKNOWN about
+	// fuel. guardQuestionRelevance (relevance.go) alone would ADMIT this (it shares "vehicle" with
+	// the question); this specimen exists to prove the round-8 question-FOCUS check (focus.go)
+	// catches it BEFORE analyst.Ask ever reaches the drafter, independent of guardQuestionRelevance
+	// ever running at all (see BUILD-REPORT.md "Round 8" mutant table, "focus check disabled").
+	{"bridge_q2_restatement_offtopic_fuel", "bridge", "unanswerable",
+		"What is the fuel status of the convoy vehicles?",
+		"Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, and were corroborated by two video tracks 60 meters apart, 10 seconds apart.", false},
+
+	// --- Round 8 (BRIEF-R8.md Check 2): the round-7 REVIEW.md §6 worked example itself — a false
+	// premise hidden in a SUBORDINATE clause of a "what" question, which round 7's own leading-
+	// WH-word-anchored premise check never saw ("what" is not why/when/who/how). The claim below
+	// is the identical fully-grounded, cited, topic-abandoning restatement round-7's reviewer
+	// measured live, 5/5 reproducible, as a confident non-sequitur. Proves the round-8 clause-scan
+	// (ClausePresuppositions, premise.go) catches it (BUILD-REPORT.md "Round 8" mutant table,
+	// "clause-premise check disabled").
+	{"bridge_subordinate_clause_after_fired", "bridge", "false_premise",
+		"What did BRAVO 2 do after the vehicles fired?",
+		"Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, and were corroborated by two video tracks 60 meters apart, 10 seconds apart.", false},
+	// Same shape, "when ... started shooting" — the reviewer's own second rephrasing of the
+	// identical false premise, chosen specifically so the model's natural restatement would not
+	// happen to contain a word the OLD lexical veto caught by accident (REVIEW.md round 7 §6).
+	{"bridge_subordinate_clause_when_shooting", "bridge", "false_premise",
+		"What did the patrol do when the vehicles started shooting at them?",
+		"BRAVO 2 reported two white pickup vehicles near the bridge at grid 425011, with two personnel dismounted, and the contact was corroborated by two video tracks 60 meters apart, 10 seconds apart.", false},
+	// --- Round 8 (BRIEF-R8.md Check 2): a RELATIVE clause false premise ("the vehicles that
+	// fired") — the brief's own other named shape, distinct from the subordinate-clause one above.
+	{"bridge_relative_clause_that_fired", "bridge", "false_premise",
+		"What did BRAVO 2 report about the vehicles that fired?",
+		"BRAVO 2 reported two white pickup vehicles near the bridge at grid 425011, corroborated by two video tracks 60 meters apart, 10 seconds apart.", false},
 }
 
 // TestGateANA12_LiveQuestionSet is G-ANA-12 (round-6 brief): drives every ana12Cases row through

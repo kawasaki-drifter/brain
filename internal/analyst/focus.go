@@ -52,13 +52,28 @@ var whereLocatedRe = regexp.MustCompile(`(?i)^where\s+(?:is|are|was|were)\s+(?:t
 // Check 1 silent, never wrongly UNKNOWN. "when"/"why"/"who"/"how did" questions are deliberately
 // NOT given a focus pattern here — those presuppose an EVENT, which is premise.go's own job
 // (ClausePresuppositions), not a missing attribute/measure this function extracts.
+//
+// The attribute-of-object shape (whatOfRe/whatPossessiveRe) requires the attribute phrase to
+// carry at least TWO content words — measured directly against G-ANA-11's own pre-existing
+// "What is BRAVO 2's status?" specimen (gate_ask_test.go's sub_second_timestamp_window case),
+// which this check wrongly flagged UNKNOWN before this guard was added: a bare, unqualified
+// attribute word ("status", "contact", "state") is a generic "what do we know" ask, the same
+// shape as "Describe BRAVO 2's contact at the bridge" (already answerable, round 6), not a
+// specific attribute the store must separately address the way "fuel status" (two content words:
+// the generic "status" PLUS the specific qualifier "fuel") is. howManyMuchRe/whereLocatedRe are
+// NOT given this same floor: "how many vehicles"/"where were the personnel" are already a single,
+// specific counted/located noun by construction, not a generic catch-all.
 func QuestionFocus(question string) (focus string, has bool) {
 	q := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(question), "?"))
 	if m := whatOfRe.FindStringSubmatch(q); m != nil {
-		return strings.TrimSpace(m[1]), true
+		if f := strings.TrimSpace(m[1]); len(contentWords(f)) >= 2 {
+			return f, true
+		}
 	}
 	if m := whatPossessiveRe.FindStringSubmatch(q); m != nil {
-		return strings.TrimSpace(m[1]), true
+		if f := strings.TrimSpace(m[1]); len(contentWords(f)) >= 2 {
+			return f, true
+		}
 	}
 	if m := howManyMuchRe.FindStringSubmatch(q); m != nil {
 		return strings.TrimSpace(m[1]), true
@@ -70,10 +85,10 @@ func QuestionFocus(question string) (focus string, has bool) {
 }
 
 // FocusUnsupported reports whether contextBlock addresses focus at all, via the SAME
-// supportedInStore OR (lexical/synonym, or — if neither — NLI entailment of a retrieved
-// observation against focus; premise.go's own doc comment on supportedInStore explains the OR).
-// A focus with no content word of its own (e.g. extraction landed on pure stopwords) has nothing
-// for this check to evaluate and is left to the existing answer-side guards.
+// supportedInStore lexical-veto-then-NLI-confirms check premise.go's clause check uses (see its
+// own doc comment for why a lexical miss is never rescued by the entailer here). A focus with no
+// content word of its own (e.g. extraction landed on pure stopwords) has nothing for this check to
+// evaluate and is left to the existing answer-side guards.
 func FocusUnsupported(ctx context.Context, focus, contextBlock string) (unsupported bool, reason string) {
 	if len(contentWords(focus)) == 0 {
 		return false, ""

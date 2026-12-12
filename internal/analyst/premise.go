@@ -162,38 +162,49 @@ func ClausePresuppositions(question string) []string {
 	return out
 }
 
-// supportedInStore (round 8: shared by both Check 1's focus and Check 2's clause premises, per the
-// brief's own identical wording for each — "lexical/synonym or NLI") reports whether phrase is
-// grounded in contextBlock: TRUE OR, not round 7's own confirmatory-only posture (round 7's
-// PresuppositionUnsupported treated a lexical miss as an immediate, final veto, with the NLI
-// entailer only ever able to TIGHTEN a lexical pass, never rescue a lexical miss). Widened here
-// for two reasons measured building round 8: (1) the brief's own wording for both new checks is
-// an explicit OR, not "lexical, confirmed by NLI"; (2) ClausePresuppositions now scans far more of
-// the question (any subordinate/relative clause, anywhere) than round 7's leading-word-only scan
-// did, which raises the chance of flagging a clause that is semantically supported but phrased
-// differently than the store's own text and has no configured synonym for it — the NLI entailer,
-// not a bigger hand-maintained synonym list, is the right rescue for that specific gap. A
-// genuinely false premise/focus is unaffected: the real NLI model finds no entailment for one
-// either way (round-7 BUILD-REPORT.md's own measured score margins, entail.go's own doc comment:
-// every live score observed is either >=0.92 or <=0.03, nowhere near EntailThreshold=0.5), so
-// widening the OR does not let a false premise ride through on vocabulary alone the way the
-// pre-round-6 analyst did.
+// supportedInStore (round 8: shared by both Check 1's focus and Check 2's clause premises) reports
+// whether phrase is grounded in contextBlock. Lexical/synonym support (guardLexicalSupport) is a
+// HARD VETO, not one half of a true OR — a phrase that fails it is UNSUPPORTED, full stop, the
+// NLI entailer never gets a chance to rescue it. The entailer, when active, can only TIGHTEN an
+// already-lexical-PASS further (round 7 Fix 1's own original posture, kept rather than widened).
+//
+// This was measured, not assumed, while building round 8: an initial true-OR design (NLI as an
+// independent rescue path for a lexical miss) was tried first, since the brief's own wording for
+// both checks reads as an OR ("lexical/synonym or NLI"). It produced a live, reproducible FALSE
+// entailment — the real cross-encoder scored "vehicles fired" (round 8's own relative-clause
+// extraction for "the vehicles that fired") as ENTAILED (label=Entailment, prob=0.84) by the
+// Bridge scenario's own transcript line, which states only a sighting, never firing — the exact
+// "lexical-overlap heuristic" / HANS-style failure mode checkEntailment's own doc comment already
+// documents this model as having for short, high-token-overlap hypothesis/premise pairs (BUILD-
+// REPORT.md "Round 8" has the full repro). A false premise is precisely the adversarial case this
+// whole check exists to catch, so "0 wrongly answered" cannot be put at the mercy of that known
+// model weakness — the deterministic lexical gate is what actually carries the hard safety bar
+// here; the entailer's role is to catch a coincidental lexical pass that is not REALLY asserted
+// together in the store (round 7's own original rationale), not to launder a lexical miss.
 func supportedInStore(ctx context.Context, phrase, contextBlock string) bool {
-	if ok, _ := guardLexicalSupport(phrase, contextBlock); ok {
-		return true
-	}
-	if entailer == nil {
+	if ok, _ := guardLexicalSupport(phrase, contextBlock); !ok {
 		return false
 	}
-	lines := nonEmptyLines(contextBlock)
+	if entailer == nil {
+		return true
+	}
+	lines := naturalLanguageLines(contextBlock)
+	if len(lines) == 0 {
+		return true // lexical already passed; nothing prose-bearing to confirm against either way.
+	}
+	sawResult := false
 	for _, line := range lines {
 		label, prob, err := entailer.Entails(ctx, line, phrase)
 		if err != nil {
 			continue
 		}
+		sawResult = true
 		if label == grounding.LabelEntailment && prob >= EntailThreshold {
 			return true
 		}
+	}
+	if !sawResult {
+		return true // every call errored — an infra problem, not a semantic finding; confirmatory only.
 	}
 	return false
 }
@@ -215,6 +226,27 @@ func nonEmptyLines(s string) []string {
 	for _, l := range strings.Split(s, "\n") {
 		if strings.TrimSpace(l) != "" {
 			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// naturalLanguageLines narrows nonEmptyLines to the ones actually worth handing an NLI model as a
+// premise: retrieve.go's renderLine only ever writes a `text="..."` field for obs.LaneTranscript
+// and obs.LaneInsight — a real sentence a human spoke or fuse.go composed. Every other lane's own
+// rendered line (cot/voice/detection/klv) is pure field=value structural metadata, often with an
+// EMPTY free-text field (an unseen CoT's own remarks, typically "") — measured directly building
+// round 8 (see supportedInStore's own doc comment): handing the real cross-encoder one of THESE
+// as its "premise" argument produces meaningless, noisy scores (a bare structural CoT line scored
+// Entailment at 0.54 for an unrelated hypothesis, just over EntailThreshold) that have nothing to
+// do with whether the store's own PROSE supports anything. Excluding them is not a loss of
+// evidence: fuse's own insight text and the raw transcript already carry every fact those
+// structural lanes could ever contribute in natural-language form.
+func naturalLanguageLines(contextBlock string) []string {
+	var out []string
+	for _, line := range nonEmptyLines(contextBlock) {
+		if strings.Contains(line, `text="`) {
+			out = append(out, line)
 		}
 	}
 	return out
