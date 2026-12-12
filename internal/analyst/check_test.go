@@ -76,7 +76,7 @@ func TestCheckClaims_RoundSixGuardsIsolated(t *testing.T) {
 	if _, err := store.Append(ctx, obs.Input{
 		Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &tSrc, EvidenceID: evID,
 		Producer: obs.Producer{Kind: "wire"},
-		Payload:  mustJSON(t, obs.CoTPayload{UID: "U1", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2"}),
+		Payload:  mustJSON(t, obs.CoTPayload{UID: "U1", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2", Remarks: "BRAVO 2 status update"}),
 	}); err != nil {
 		t.Fatal(err)
 	}

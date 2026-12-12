@@ -13,7 +13,13 @@ import (
 	"strings"
 )
 
-var wordRe = regexp.MustCompile(`[A-Za-z']+`)
+// wordRe requires a LEADING letter: a possessive "'s" directly after a digit ("BRAVO 2's
+// status") would otherwise match as its own bare "'s" token (no letter before the apostrophe),
+// which can never be grounded in anything and would spuriously flag an entirely ordinary
+// possessive as unsupported content (measured directly while building this guard's own mutant
+// verification, BUILD-REPORT.md "Round 6"). Letters after the first may still include an
+// apostrophe, so an ordinary contraction ("don't", "wasn't") is unaffected.
+var wordRe = regexp.MustCompile(`[A-Za-z][A-Za-z']*`)
 
 // lemmatize is a deliberately crude, SUFFIX-STRIPPING normaliser, not a real lemmatiser — its only
 // job is to make the SAME underlying word compare equal across its ordinary inflections (plural,
@@ -87,7 +93,12 @@ func contentWords(text string) []string {
 	var out []string
 	for _, w := range words(text) {
 		lemma := lemmatize(w)
-		if lemma == "" || stopwords[lemma] || reportConnectiveLemmas[lemma] {
+		// A single letter is never real content — it is either already a stopword ("a", "i") or,
+		// measured directly building this guard, the trailing "s" of a possessive split off a
+		// preceding NUMBER ("BRAVO 2's status" tokenises "2's" own "'s" as a bare "s", since
+		// wordRe requires a leading letter and digits are not letters) — an artefact with nothing
+		// to ground, not a word a claim or question ever meaningfully states on its own.
+		if len(lemma) < 2 || stopwords[lemma] || reportConnectiveLemmas[lemma] {
 			continue
 		}
 		out = append(out, lemma)
