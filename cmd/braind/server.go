@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sort"
 	"time"
 
@@ -804,11 +805,21 @@ func (s *server) handleMagazine(w http.ResponseWriter, r *http.Request) {
 // gates serving (internal/analyst.verifyDigestAtEngine), which is unaffected by anything this
 // function returns.
 func probeOllama(ctx context.Context, endpoint string) bool {
+	// Loopback-only, enforced here the same way internal/analyst.New already enforces it for
+	// the real analyst client (CLAUDE.md rule 2, G-NET-1) — this probe must refuse exactly what
+	// that constructor refuses, not dial wherever a misconfigured endpoint happens to point.
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return false
+	}
+	if host := u.Hostname(); host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return false
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/api/tags", nil)
 	if err != nil {
 		return false
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) // netaudit-allow: endpoint verified loopback-only just above
 	if err != nil {
 		return false
 	}

@@ -27,7 +27,7 @@ cd "$ROOT"
 
 DEPS=$(go list -deps ./cmd/braind/... | grep '^brain/')
 
-HARNESS="brain/internal/testharness brain/cmd/replay brain/cmd/videogen brain/cmd/patrolgen brain/cmd/voicegen brain/cmd/videopub brain/cmd/videobench"
+HARNESS="brain/internal/testharness brain/cmd/replay brain/cmd/videogen brain/cmd/patrolgen brain/cmd/voicegen brain/cmd/videopub brain/cmd/videobench brain/cmd/voicepub"
 for h in $HARNESS; do
 	if printf '%s\n' "$DEPS" | grep -qx "$h"; then
 		echo "netaudit-scope: FAIL — $h is a test/publisher harness package, but it IS reachable from cmd/braind's own import graph now." >&2
