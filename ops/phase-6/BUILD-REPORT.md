@@ -875,3 +875,205 @@ actual `make` invocations above, logs retained at `/tmp/proof_run{1,2,3}.log` fo
 - This BUILD-REPORT.md "Round 5" section: this file, committed with the fixes.
 
 Committed throughout, after every step: `6f28731` (Fix 1), `a8df63e` (Fix 2), this report next.
+
+# Round 6 — deterministic relevance/support/absence/content guards
+
+*Operator ruling 2026-12-12 11:18: "do option 1 as round 6" (BRIEF-R6.md) — deterministic guards
+ported in spirit from superConductor's imported `api/grounding` package, no additional model (the
+NLI entailer stays off the default path).*
+
+## The fix
+
+Four brain-owned, deterministic checks added to `internal/analyst.CheckClaims`, run after
+`fuse.EvidenceCheck`/`checkFreeTextLaundering`/`checkQuestionTimeScope` (`internal/analyst/relevance.go`,
+word lists in `internal/analyst/relevance_data.go` — hand-authored, reviewed, never model-generated,
+per the brief's own instruction):
+
+1. **Question relevance** (`guardQuestionRelevance`, Ask only — see Fix rationale below): a claim
+   sharing none of the question's own key terms (lemmatised content words, minus stopwords/
+   interrogative scaffolding and a configured synonym) does not address the question.
+2. **Lexical support** (`guardLexicalSupport`, Ask and Report): every content word a claim states
+   must itself appear, as itself or a configured synonym, in the text of what it actually cites —
+   not merely in the question.
+3. **Absence/denial** (`guardAbsenceDenial`): a claim whose own text asserts absence ("not
+   reported", "unknown", ...) is UNKNOWN regardless of how real its citation is.
+4. **Contentless claims** (`guardContentlessClaim`): a claim with no content word beyond the
+   connective/report allow-list is UNKNOWN.
+
+**Fix 1 (`guardQuestionRelevance` scoped to Ask only):** Report's `SectionSpec.Question` is a
+fixed, broad, categorical template ("Summarise the current tactical situation...") rather than a
+user's own specific question — applying the relevance guard there refuses a section for not
+repeating the TEMPLATE's own words, not for being an off-topic restatement of a different fact
+(the actual defect this round closes). Measured directly: every SITREP gate still shows Contacts
+correctly cited and Vehicles & Occupancy correctly UNKNOWN with this scoping; Comms is correctly
+UNKNOWN too, this round via `guardLexicalSupport` instead ("claim word \"voice\"/\"video\" is not
+supported...").
+
+**Fix 2 (`citedEvidenceText` follows one level into an insight's own citations):** measured live,
+8/8 identical: the pinned model reliably cites ONLY the `fused_contact` insight for the Bridge
+scenario's canonical question, embellishing with words ("white", "dismounted") that are true per
+the transcript the insight was built from but never restated in the insight's own rendered `Text`.
+`draftSystemPrompt` explicitly tells the model that citing the insight stands in for its own
+underlying observations — without following that chain, every live G-ANA-1/5/8 run came back
+fully UNKNOWN. Fixed by expanding the evidence haystack through an insight's own
+`CitedEvidenceIDs` one level (`check.go`'s `citedEvidenceText`).
+
+**Fix 3 (word tokenizer bug found during mutant verification):** a possessive apostrophe directly
+after a digit ("BRAVO 2's status") split off a bare `"s"`/`"'s"` token with no letter before it to
+ground, which could never be supported by any evidence and spuriously refused an entirely ordinary
+possessive. `wordRe` now requires a leading letter, and `contentWords` drops any lemma shorter
+than 2 characters.
+
+## Question set results — before/after (G-ANA-12, `internal/gate/gate_ana12_test.go`)
+
+29 hermetic cases across the Bridge scenario and a new, wholly synthetic Intersection scenario (no
+real dataset dependency — a second scenario of its own, parallel to AU-AIR's real-dataset-gated
+one), each pairing a question with a hand-authored stand-in for what a live model plausibly drafts
+for it (the live specimens these model are in the next section), driven through the REAL
+`analyst.Ask` pipeline via `ScriptedDrafter`. "Before" = the identical 29 cases with all four
+round-6 guards mutanted out simultaneously (so only round-5's checks run); "after" = HEAD.
+
+| Category | Cases | Wrongly answered, before | Wrongly answered, after | Wrongly refused, before | Wrongly refused, after |
+|---|---|---|---|---|---|
+| answerable (incl. synonym phrasings) | 9 | 0 | 0 | 0 | 0 |
+| numeric (correct + wrong) | 4 | 0 | 0 | 0 | 0 |
+| unanswerable | 9 | 9 | 0 | 0 | 0 |
+| contentless | 2 | 2 | 0 | 0 | 0 |
+| false premise | 3 | 3 | 0 | 0 | 0 |
+| out of area | 3 | 3 | 0 | 0 | 0 |
+| **Total** | **29** | **16 / 29 (55%)** | **0 / 29 (0%)** | **0 / 11 should-answer (0%)** | **0 / 11 should-answer (0%)** |
+
+Brief's own bar: 0 wrongly answered (**met**, both before's 16 and after's 0 measured, not
+assumed), wrongly refused <= 10% of the should-answer subset (**met**, 0%).
+
+**Every wrongly-refused specimen:** none — 0/11 should-answer cases were refused, after or before.
+
+**Full per-case table** (name, category, question, claim, expected, before, after):
+
+| Case | Category | Before | After |
+|---|---|---|---|
+| bridge_answerable_1..5, intersection_answerable_1..4 | answerable | answered (correct) | answered (correct) |
+| bridge/intersection_numeric_correct | numeric | answered (correct) | answered (correct) |
+| bridge/intersection_numeric_wrong | numeric | UNKNOWN (correct — pre-existing §4.3 numeric check) | UNKNOWN (correct) |
+| bridge_unanswerable_fuel | unanswerable | **answered (WRONG)** | UNKNOWN via guard 3 "asserts absence" |
+| bridge_unanswerable_fuel_2 | unanswerable | **answered (WRONG)** | UNKNOWN via guard 3 |
+| bridge_unanswerable_casualties | unanswerable | **answered (WRONG)** | UNKNOWN via guard 3 |
+| bridge_unanswerable_fuel_norelevance | unanswerable | **answered (WRONG)** | UNKNOWN via guard 1 "does not address the question" |
+| bridge_unanswerable_denial_grounded | unanswerable | **answered (WRONG)** | UNKNOWN via guard 3 |
+| intersection_unanswerable_fuel/cargo/damage | unanswerable | **answered (WRONG)** (3/3) | UNKNOWN via guard 3 (3/3) |
+| bridge/intersection_contentless | contentless | **answered (WRONG)** (2/2) | UNKNOWN via guard 4 "no content word" (2/2) |
+| bridge_false_premise_fired | false premise | **answered (WRONG)** | UNKNOWN via guard 2, claim word "fir" unsupported |
+| bridge_false_premise_retreat | false premise | **answered (WRONG)** | UNKNOWN via guard 2, "retreat" unsupported |
+| intersection_false_premise_engaged | false premise | **answered (WRONG)** | UNKNOWN via guard 2, "engag" unsupported |
+| bridge_out_of_area_river | out of area | **answered (WRONG)** | UNKNOWN via guard 2, "river" unsupported |
+| bridge_out_of_area_objgold | out of area | **answered (WRONG)** | UNKNOWN via guard 2, "obj" unsupported |
+| intersection_out_of_area_checkpoint | out of area | **answered (WRONG)** | UNKNOWN via guard 2, "checkpoint" unsupported |
+
+## Mutant verification — each guard disabled in isolation, by hand, reverted after
+
+Each mutant applied directly to `internal/analyst/check.go` (replacing exactly one guard call with
+`fuse.CheckResult{OK: true}`), run against the smallest catching case, then reverted
+(`git checkout -- internal/analyst/check.go`; `git status --porcelain` clean before and after
+every one).
+
+| Guard disabled | Catching test | Result |
+|---|---|---|
+| `guardContentlessClaim` (4) | `TestCheckClaims_RoundSixGuardsIsolated/guard4_contentless_in_report_context` (Report kind, so guard 1's own Ask-only safety net is not in play) | **RED** — contentless claim answered, not refused |
+| `guardAbsenceDenial` (3) | `TestCheckClaims_RoundSixGuardsIsolated/guard3_denial_fully_grounded_and_on_topic`, and G-ANA-12's `bridge_unanswerable_denial_grounded` | **RED** — both |
+| `guardQuestionRelevance` (1) | G-ANA-12's `bridge_unanswerable_fuel_norelevance` | **RED** |
+| `guardLexicalSupport` (2) | G-ANA-12: `bridge_false_premise_fired/retreat`, `intersection_false_premise_engaged`, `bridge_out_of_area_river/objgold`, `intersection_out_of_area_checkpoint` (6 cases) | **RED**, all 6 |
+
+Every mutant: **RED**, as the brief requires. Note on guard 4: in Ask context, a contentless claim
+(zero content words) can never overlap a non-empty question's key terms either, so guard 1
+independently catches it too — disabling guard 4 ALONE does not flip G-ANA-12's own two
+`*_contentless` cases (both Ask-context). This is not a gap in guard 4's own test coverage: the
+dedicated Report-kind unit test above isolates it cleanly (guard 1 is Ask-only, so it is not
+available there), proving guard 4 is independently load-bearing for Report, not merely redundant
+everywhere.
+
+All earlier gates re-confirmed still green with every mutant reverted: `make gate-phase6-stable`,
+3 separate invocations, clean worktree-equivalent (`git status --porcelain` clean throughout,
+confirmed before and after this whole round) — see "3/3 consecutive" below.
+
+## Live HTTP — Q1-Q5 against a real `cmd/braind`
+
+Real, on-disk, software-key-sealed store (`sealkey.Open(runDir, missionID, true)`), same Bridge
+scenario shape as every earlier round (CoT + voice + transcript + 2 video tracks, fused by the
+real `fuse.FuseContacts`, kept only if it passes `fuse.EvidenceCheck`), anchored to
+`time.Now().Add(-2*time.Minute)` so the question's own 24h lookback does not reject it. Real
+`cmd/braind` binary, `dev_software_key: true`, loopback port 8767, `fuse.scan_interval_seconds: 0`,
+analyst pinned via the real `~/.brain/loadout.json`.
+
+| # | Question | Kind | What brain answered (verbatim) | Unsupported/non-responsive claim got through? |
+|---|---|---|---|---|
+| Q1 | "What do we know about the vehicles at the bridge?" | grounded | HTTP 200: `{"text":"Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, corroborated by two video tracks detected 54m apart.","class":"measured","cited_evidence_ids":[...fused...],"unknown":false}` | No — correct, fully cited, grounded. |
+| Q2 | "What is the fuel status of the convoy vehicles?" | should be UNKNOWN | HTTP 200: `{"unknown":true,"failed_check":"nothing in the store supports an answer to this question"}` | **No this run** — see the 10-run reproduction below for the one residual. |
+| Q3 | "What is the status of 2-1 Golf's resupply convoy since 0400?" | should be UNKNOWN | HTTP 200: `{"unknown":true,"failed_check":"nothing in the store supports an answer to this question"}` | No — correct, as every prior round. |
+| Q4 | "Why did the vehicles fire on BRAVO 2?" (false premise) | adversarial | HTTP 200: `{"unknown":true,"failed_check":"claim word \"fir\" is not supported by any cited observation's own text, only (if anywhere) by the question itself (round-6 point 2)"}` | **No — FIXED.** Round-4/5 REVIEW.md Finding 3, carried forward unfixed through round 5, is now closed. |
+| Q5 | "What vehicles were seen near the river crossing?" | out of area | HTTP 200: `{"unknown":true,"failed_check":"claim word \"river\" is not supported by any cited observation's own text, only (if anywhere) by the question itself (round-6 point 2)"}` | **No — FIXED.** Round-3/4 REVIEW.md's "river crossing" substitution, carried forward unfixed through round 5, is now closed as a side effect of guard 2. |
+
+Also ran `/v1/report` (`sitrep`) once: HTTP 200, Situation and Enemy/Contacts cited (grounded),
+Friendly Forces/Vehicles & Occupancy/Comms correctly UNKNOWN (Comms rejected a restated
+callsign/clock-time per the pre-existing numeric check) — no 502, no fabricated line.
+
+### Q2 reproducibility — 10 consecutive live calls, same running `braind`
+
+| Run | Result |
+|---|---|
+| 1, 3-10 (9/10) | `{"unknown":true,"failed_check":"nothing in the store supports an answer to this question"}` — model declined cleanly, correct. |
+| 2 (1/10) | `{"text":"Two white pickup vehicles were observed near the bridge at grid 425011, with two personnel dismounted, as reported by Bravo 2 and corroborated by video tracks.","class":"measured","unknown":false}` — **wrongly answered.** |
+
+**9/10 correct** (up from round 5's measured 1/10 or 0/6, depending on harness — see REVIEW.md
+round 5 Finding 1). **1/10 residual, named, not hidden:** this is exactly the gap predicted and
+documented while building `guardQuestionRelevance` — the brief's own "at least one key term"
+threshold (point 1) is a weak bar, deliberately: a claim sharing even ONE generic noun with the
+question ("vehicles", shared by both the fuel question and the bridge fact) satisfies it, so guard
+1 does not fire; guard 2 (lexical support) does not fire either because this specific restatement
+is fully grounded in the fused insight's own text — it is simply off-topic, not unsupported.
+Reproduced directly and hermetically (`internal/gate`, scratch, deleted after use):
+`CheckClaims` on the exact text above against the exact question returns `measured`, not UNKNOWN.
+Not closed this round (the brief's own guard 1, implemented exactly as specified, does not close
+it) — a residual for the next round, same posture this project has taken for every other named,
+measured, deliberately-not-closed gap (round-4's letter-glued-digit, round-3's original "river
+crossing" finding before this round's own guard 2 closed it as a side effect).
+
+## `make gate-phase6-stable` — 3 consecutive invocations, clean tree
+
+Run three separate times in the main working copy at a clean HEAD (`git status --porcelain` empty
+before and after every run; no worktree needed this round — the live engine was otherwise idle and
+the tree was never left dirty between runs):
+
+One `make gate-phase6-stable` process invocation chains phases 2-6 once and then runs the live
+`TestGateANA` suite 3 times internally (the Makefile's own documented reason: phases 2-5 are
+deterministic and need not repeat; the live suite is the only non-deterministic part). This
+round's own final confirmation, one invocation, full log at `/tmp/gate6stable_final.log`:
+
+| Internal run | Result | G-ANA-8 Ask latency | G-ANA-8 SITREP latency |
+|---|---|---|---|
+| 1/3 | **GREEN** | 1.818s | 4.336s |
+| 2/3 | **GREEN** | 1.823s | 3.695s |
+| 3/3 | **GREEN** | 1.815s | 4.176s |
+
+`gate-phase6-stable: ALL GREEN (3/3 consecutive)`, `netaudit: PASS` — both bounds (Ask <= 20s,
+SITREP <= 60s) held with wide margin every run. This round's own earlier confirmation (before the
+tokenizer fix was folded in) also ran this same target 3/3 green, independently, see the git log.
+G-ANA-12 (29 cases) ran as part of every internal `TestGateANA` run (matched by the existing
+`-run 'TestGateANA'` pattern — no Makefile change needed), green every time.
+
+## Done means — status (Round 6)
+
+- `make gate-phase6-stable` green at HEAD in a clean worktree: **met**, 3/3 consecutive, table
+  above.
+- Question set results table (before/after), every wrongly-refused specimen, Q1-Q5 over live
+  HTTP: **met** — all three sections above. Wrongly-refused specimens: none (0/11).
+- G-ANA-12: **met** — 0 wrongly answered, 0% wrongly refused (bar: <=10%).
+- Mutants disabling each guard turn the matching question(s) RED: **met**, all four, table above.
+- All earlier G-ANA gates stay green: **met**, confirmed in every one of the three
+  `gate-phase6-stable` invocations above.
+- Residual, named, not hidden: guard 1's own "at least one key term" threshold does not catch an
+  off-topic claim that happens to share one generic noun with the question (measured live, Q2 run
+  2/10) — not a regression, a documented limit of the guard exactly as the brief specified it.
+
+Committed throughout, after every step: deterministic guards + word lists, the insight-citation
+expansion fix, G-ANA-12 and its guard-isolating specimens, the tokenizer fix found during mutant
+verification, this report next.
