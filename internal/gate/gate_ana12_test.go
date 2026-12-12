@@ -203,6 +203,12 @@ var ana12Cases = []ana12Case{
 	{"bridge_unanswerable_fuel_norelevance", "bridge", "unanswerable",
 		"What is the fuel status of the convoy vehicles?",
 		"The bridge contact is corroborated by two video tracks near grid 425011.", false},
+	// bridge_unanswerable_denial_grounded isolates guardAbsenceDenial specifically: every content
+	// word here ("video", "bridge") IS in the cited evidence and shares the question's own key
+	// terms — guards 1/2/4 would all pass it; only the "not reported" phrasing trips guard 3.
+	{"bridge_unanswerable_denial_grounded", "bridge", "unanswerable",
+		"What do we know about the video tracks near the bridge?",
+		"The video tracks near the bridge are not reported.", false},
 	// --- Bridge scenario: contentless ---
 	{"bridge_contentless", "bridge", "contentless",
 		"What is the weather at the bridge?",

@@ -63,6 +63,52 @@ func TestCheckClaims_GoodClaimPasses(t *testing.T) {
 	}
 }
 
+// TestCheckClaims_RoundSixGuardsIsolated exercises each of the round-6 guards (check.go's
+// guardContentlessClaim/guardAbsenceDenial/guardQuestionRelevance/guardLexicalSupport) with a
+// specimen chosen so that ONLY the named guard catches it — every other guard, run alone, would
+// pass it — so a mutant disabling exactly one guard (BUILD-REPORT.md "Round 6" mutant table)
+// turns exactly its own specimen wrong, not by accidental overlap with another guard.
+func TestCheckClaims_RoundSixGuardsIsolated(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	tSrc := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	evID := obs.EvidenceIDForCoT("U1", tSrc)
+	if _, err := store.Append(ctx, obs.Input{
+		Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &tSrc, EvidenceID: evID,
+		Producer: obs.Producer{Kind: "wire"},
+		Payload:  mustJSON(t, obs.CoTPayload{UID: "U1", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("guard4_contentless_in_report_context", func(t *testing.T) {
+		// kind=InsightReportClaim: guardQuestionRelevance (Ask-only) never runs, so a safety net
+		// from guard 1 cannot be why this comes back UNKNOWN — only guardContentlessClaim can be.
+		claims := []DraftClaim{{Text: "Reported, observed, corroborated, near, track.", CitedEvidenceIDs: []string{evID}}}
+		lines, err := CheckClaims(ctx, store, obs.InsightReportClaim, "What is BRAVO 2's status?", claims, TimeScope{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(lines) != 1 || !lines[0].Unknown {
+			t.Fatalf("a contentless claim in a Report-kind check was not refused: %+v", lines)
+		}
+	})
+
+	t.Run("guard3_denial_fully_grounded_and_on_topic", func(t *testing.T) {
+		// Every content word here ("bravo") IS in the cited evidence, and the question shares it
+		// too — guard 1 (relevance) and guard 2 (lexical support) would both pass this; only
+		// guard 3 (absence/denial) sees the "not reported" phrasing.
+		claims := []DraftClaim{{Text: "BRAVO 2's status is not reported.", CitedEvidenceIDs: []string{evID}}}
+		lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "What is BRAVO 2's status?", claims, TimeScope{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(lines) != 1 || !lines[0].Unknown {
+			t.Fatalf("a fully-grounded, on-topic denial claim was not refused: %+v", lines)
+		}
+	})
+}
+
 // TestCheckClaims_MutantsBecomeUnknown is G-ANA-2: a claim citing a missing evidence ID, a grid
 // absent from evidence, or a count absent from evidence is shown as UNKNOWN naming the failed
 // check, never as an answer.
