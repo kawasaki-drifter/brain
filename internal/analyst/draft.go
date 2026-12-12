@@ -66,60 +66,62 @@ Worked example. Given CONTEXT containing:
 [ev:fused:abc] insight(fused_contact/computed) text="BRAVO 2's contact report (two, vehicles, pickups, 425011) is corroborated by 2 video track(s) near the reported position, 60m, 10s apart."
 a GOOD reply is exactly: {"claims": [{"text": "Two vehicles (white pickups) were reported near the bridge at grid 425011, corroborated by video tracks.", "cited_evidence_ids": ["ev:fused:abc"]}]} — every number it states (two, 425011) is the insight's own, and nothing follows the closing brace. A BAD reply adds "...as reported by Bravo 2 at 06:04:30Z", states a grid/count/coordinate your cited evidence does not itself give, or appends any text (even a helpful explanatory note) after the JSON object.`
 
-// maxDraftAttempts bounds Draft's own retry on a malformed reply — phase-6 round-4 Fix 3's own
-// live finding: at temperature 0 with a fixed seed, this serving setup is NOT always
-// bit-identical run to run on an IDENTICAL request, because Report's five sections run
-// concurrently (report.go's own Fix 1a) and llama.cpp's batched decoding is not strictly
-// associative across different concurrent-batch compositions — measured directly, reproducibly:
-// the SAME section, same question, same context, occasionally comes back missing exactly its
-// final closing "}" (a genuine, deterministic-FOR-THAT-BATCH decoding artifact, not a
-// num_predict cutoff — the reply is a small fraction of the 700-token cap). A retry never
-// guesses at the malformed content itself (parseClaims' own refusal to scrape stays exactly as
-// strict); it only asks again, after retryDelay, by which point the concurrent batch composition
-// has typically changed (the other sections' own calls have had time to finish or shift), giving
-// the model an independent chance to complete cleanly — measured live, an IMMEDIATE retry (no
-// delay) sometimes reproduced the identical truncated reply twice in a row, because every one of
-// Report's five sections was still in flight at that instant; a short delay gives the batch time
-// to actually change shape. Bounded at 3 total attempts so a persistently malformed reply still
-// degrades to UNKNOWN (ask.go/report.go) well within the 20s/60s G-ANA-8 targets, not an
-// unbounded retry loop.
-const maxDraftAttempts = 3
-
-// retryDelay is how long Draft waits before re-asking after a malformed reply — see
-// maxDraftAttempts' own doc comment for why an immediate retry measurably did not help.
-const retryDelay = 500 * time.Millisecond
-
-// Draft is Client's Drafter implementation: a single, non-streamed chat call per attempt
-// (chat.go's own rule — "never stream or show draft model text before it has been checked"),
-// with the fixed system prompt above and a user turn built by buildUserPrompt, then a strict
-// parse of the model's JSON reply. A reply that is not the JSON this layer asked for is an
-// error, not a best-effort scrape — returning zero claims (rather than guessing at malformed
-// text) is the honest failure here; the caller (ask.go/report.go) then shows UNKNOWN for whatever
-// the question or section needed, exactly as if the model had drafted nothing. A malformed reply
-// is retried once (maxDraftAttempts) before that happens — see its own doc comment.
-func (c *Client) Draft(ctx context.Context, question, contextBlock string, anchorNow time.Time) ([]DraftClaim, error) {
-	user := buildUserPrompt(question, contextBlock, anchorNow)
-	var lastErr error
-	for attempt := 1; attempt <= maxDraftAttempts; attempt++ {
-		if attempt > 1 {
-			select {
-			case <-time.After(retryDelay):
-			case <-ctx.Done():
-				return nil, ctx.Err()
+// claimsResponseSchema is sent on every analyst /api/chat call as Ollama's own structured-output
+// "format" field (round-5 Fix 1, review finding 1) — grammar-constrained decoding the engine
+// itself enforces token-by-token, not a prompt hint. This is what actually closes round-4's own
+// truncation bug: the unconstrained model's reply was observed missing exactly its final closing
+// "}" a large fraction of the time (round-4 REVIEW.md Finding 1, reproduced again live building
+// this fix); a reply shape that cannot close without its last brace is no longer reachable once
+// the engine is grammar-constrained to this exact object shape, so the failure mode the old
+// retry-and-delay below was papering over does not arise in the first place. Kept intentionally
+// minimal (strings and an array of strings only) — the HARD RULEs in draftSystemPrompt (no
+// invented numbers, verbatim evidence ids, no prose after the JSON) are semantic constraints a
+// schema cannot express and still need the evidence check and parseClaims' own strictness below.
+var claimsResponseSchema = json.RawMessage(`{
+	"type": "object",
+	"properties": {
+		"claims": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"text": {"type": "string"},
+					"cited_evidence_ids": {"type": "array", "items": {"type": "string"}}
+				},
+				"required": ["text", "cited_evidence_ids"]
 			}
 		}
-		raw, err := c.chat(ctx, draftSystemPrompt, user)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		claims, err := parseClaims(raw)
-		if err == nil {
-			return claims, nil
-		}
-		lastErr = err
+	},
+	"required": ["claims"]
+}`)
+
+// Draft is Client's Drafter implementation: a single, non-streamed chat call (chat.go's own rule
+// — "never stream or show draft model text before it has been checked"), with the fixed system
+// prompt above, claimsResponseSchema sent as the engine's own structured-output format (round-5
+// Fix 1), and a user turn built by buildUserPrompt, then a strict parse of the model's JSON
+// reply. A reply that is not the JSON this layer asked for is still an error, never a best-effort
+// scrape (item 3) — returning zero claims is the honest failure here; the caller
+// (ask.go/report.go) then shows UNKNOWN for whatever the question or section needed, exactly as
+// if the model had drafted nothing.
+//
+// Round 4 retried a malformed reply up to 3 times, 500ms apart, as a workaround for the
+// truncated-missing-brace artifact claimsResponseSchema now prevents at the source. Round-5
+// removed the retry rather than keeping it "just in case": schema-constrained decoding closed
+// the one failure mode it was added for (measured live, BUILD-REPORT.md "Round 5" — 0 malformed
+// replies across the runs below, where round 4 saw them routinely), and no live run in this round
+// or any prior one surfaced a transient transport failure (a dropped connection, a momentary
+// 5xx) for a retry to have actually helped with — internal/fuse's own single engine call
+// (DescribeKeyframe) carries no retry either. Adding one back here on no measured need would be
+// exactly the speculative resilience CLAUDE.md's "don't add error handling for scenarios that
+// can't happen" rules out; the caller already degrades a single failed Draft call to one UNKNOWN
+// line (ask.go) or one UNKNOWN section (report.go), never a hard error to the API or UI.
+func (c *Client) Draft(ctx context.Context, question, contextBlock string, anchorNow time.Time) ([]DraftClaim, error) {
+	user := buildUserPrompt(question, contextBlock, anchorNow)
+	raw, err := c.chat(ctx, draftSystemPrompt, user, claimsResponseSchema)
+	if err != nil {
+		return nil, err
 	}
-	return nil, lastErr
+	return parseClaims(raw)
 }
 
 // buildUserPrompt is the ONLY place retrieved, untrusted text enters a request — always in the

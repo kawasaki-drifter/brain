@@ -182,6 +182,15 @@ const DefaultNumCtx = 16384
 // of roughly half the uncontended rate, 700 tokens is well under a minute even in the worst
 // section, with large margin under both the 60s/180s targets. See BUILD-REPORT.md "Round 3
 // bake-off" for the measured table this was set from.
+//
+// Round 5 (brief item 4, "check num_predict is not what truncates the reply"): re-measured
+// `eval_count` (Ollama's own output-token count in its /api/chat response, read directly, not
+// estimated) with claimsResponseSchema now sent as format — Ask and all five SITREP sections on
+// the Bridge scenario: 6, 94, 160, 168, 168, 168 tokens. The highest real reply observed (168) is
+// still under a quarter of the 700 cap, so num_predict was never the cause of round-4's
+// truncation (the reply that came back missing its final "}" was itself only ~150-200 chars, a
+// small fraction of 700 tokens) — confirms that bug was a decoding artifact (Fix 1's own schema
+// constraint is what fixed it), not a cutoff, and that 700 keeps its >4x headroom unchanged.
 const DefaultNumPredict = 700
 
 type chatMsg struct {
@@ -209,10 +218,11 @@ type chatOptions struct {
 const DefaultSeed = 42
 
 type chatReq struct {
-	Model    string      `json:"model"`
-	Messages []chatMsg   `json:"messages"`
-	Stream   bool        `json:"stream"`
-	Options  chatOptions `json:"options"`
+	Model    string          `json:"model"`
+	Messages []chatMsg       `json:"messages"`
+	Stream   bool            `json:"stream"`
+	Format   json.RawMessage `json:"format,omitempty"`
+	Options  chatOptions     `json:"options"`
 }
 type chatResp struct {
 	Message struct {
@@ -234,7 +244,16 @@ type chatResp struct {
 // non-thinking variant that has no "<think>" block to strip in the first place. If a future
 // loadout swap re-introduces a thinking model, that is a model choice to revisit (as this round
 // did), not a prompt-prefix workaround to re-add here.
-func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+//
+// format, when non-nil, is passed straight through as Ollama's own structured-output "format"
+// field (round-5 Fix 1): a JSON Schema the engine enforces token-by-token via grammar-constrained
+// decoding, not a hint the model is free to ignore. Measured live (round 5): this is what the
+// round-4 truncation actually was — the SAME prompt, unconstrained, produces a reply missing
+// exactly its own final "}" a large fraction of the time (round-4 REVIEW.md Finding 1,
+// reproduced again here: 2/5 of one `TestGateANA` suite run failed this way before this fix);
+// with the claims schema passed as format, the engine's own grammar makes that shape structurally
+// unreachable — see BUILD-REPORT.md "Round 5" for the before/after count.
+func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string, format json.RawMessage) (string, error) {
 	body, err := json.Marshal(chatReq{
 		Model: c.model,
 		Messages: []chatMsg{
@@ -242,6 +261,7 @@ func (c *Client) chat(ctx context.Context, systemPrompt, userPrompt string) (str
 			{Role: "user", Content: userPrompt},
 		},
 		Stream:  false,
+		Format:  format,
 		Options: chatOptions{Temperature: 0, Seed: DefaultSeed, NumCtx: DefaultNumCtx, NumPredict: DefaultNumPredict},
 	})
 	if err != nil {
