@@ -92,6 +92,8 @@ func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbl
 	s.mux.HandleFunc("/v1/report", s.handleReport)
 	s.mux.HandleFunc("/v1/magazine", s.handleMagazine)
 	s.mux.HandleFunc("/v1/provision", s.handleProvision)
+	s.mux.HandleFunc("/v1/replay/timeline", s.handleReplayTimeline)
+	s.mux.HandleFunc("/v1/replay/snapshot", s.handleReplaySnapshot)
 	s.mux.Handle("/", http.FileServer(http.FS(mustSub(webmapFS, "webmap"))))
 	return cspMiddleware(s.mux)
 }
@@ -280,7 +282,14 @@ func (s *server) handleTracks(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(buildTracks(all))
+}
 
+// buildTracks is /v1/tracks' own shaping, pulled out so replay (handleReplaySnapshot) can build
+// the identical shape from a time-bounded slice of the SAME stored observations, never from a
+// re-run of any model (brief item 2: "replay reads only stored observations and insights").
+func buildTracks(all []obs.Observation) []*track {
 	byUID := map[string]*track{}
 	var order []string
 	for _, o := range all {
@@ -308,8 +317,7 @@ func (s *server) handleTracks(w http.ResponseWriter, r *http.Request) {
 	for _, uid := range order {
 		out = append(out, byUID[uid])
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(out)
+	return out
 }
 
 // voiceEntry is one transcript, shaped for the map page (brief item 7): a pin position when a
@@ -327,6 +335,7 @@ type voiceEntry struct {
 	Lat            *float64     `json:"lat,omitempty"`
 	Lon            *float64     `json:"lon,omitempty"`
 	PositionSource string       `json:"position_source,omitempty"` // "grid" | "last_cot" | ""
+	sortTime       time.Time    // not serialized; ascending transcript order for replay
 }
 
 func (s *server) handleVoice(w http.ResponseWriter, r *http.Request) {
@@ -337,7 +346,13 @@ func (s *server) handleVoice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(buildVoice(all, s.roster))
+}
 
+// buildVoice is /v1/voice's own shaping, pulled out for replay's own reuse (same reason as
+// buildTracks above).
+func buildVoice(all []obs.Observation, roster *voice.Roster) []voiceEntry {
 	voiceByID := map[string]obs.VoicePayload{}
 	lastCoTPos := map[string]obs.Position{} // by CoT UID
 	var entries []voiceEntry
@@ -377,8 +392,8 @@ func (s *server) handleVoice(w http.ResponseWriter, r *http.Request) {
 			Text:       p.Text,
 			Entities:   p.Entities,
 		}
-		if s.roster != nil {
-			entry.Callsign = s.roster.CallsignFor(vp.Speaker.MumbleUser)
+		if roster != nil {
+			entry.Callsign = roster.CallsignFor(vp.Speaker.MumbleUser)
 		}
 
 		for _, e := range p.Entities {
@@ -396,8 +411,8 @@ func (s *server) handleVoice(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if entry.Lat == nil && s.roster != nil {
-			if uid := s.roster.CoTUIDFor(vp.Speaker.MumbleUser); uid != "" {
+		if entry.Lat == nil && roster != nil {
+			if uid := roster.CoTUIDFor(vp.Speaker.MumbleUser); uid != "" {
 				if pos, ok := lastCoTPos[uid]; ok {
 					lat, lon := pos.Lat, pos.Lon
 					entry.Lat, entry.Lon = &lat, &lon
@@ -405,11 +420,11 @@ func (s *server) handleVoice(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		entry.sortTime = vp.Start
 		entries = append(entries, entry)
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(entries)
+	return entries
 }
 
 // trackSummary is one geo-registered video track, shaped for the map page (phase-4 brief item 8):
@@ -435,7 +450,13 @@ func (s *server) handleDetections(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(buildDetections(all))
+}
 
+// buildDetections is /v1/detections' own shaping, pulled out for replay's own reuse (same
+// reason as buildTracks above).
+func buildDetections(all []obs.Observation) []*trackSummary {
 	byTrack := map[string]*trackSummary{}
 	var order []string
 	for _, o := range all {
@@ -467,8 +488,7 @@ func (s *server) handleDetections(w http.ResponseWriter, r *http.Request) {
 	for _, key := range order {
 		out = append(out, byTrack[key])
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(out)
+	return out
 }
 
 // handleKeyframe resolves a stored track keyframe by the evidence ID a detection cites
@@ -524,7 +544,13 @@ func (s *server) handleInsights(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(buildInsights(all))
+}
 
+// buildInsights is /v1/insights' own shaping, pulled out for replay's own reuse (same reason as
+// buildTracks above) — newest-first, identical ordering to the live endpoint.
+func buildInsights(all []obs.Observation) []insightEntry {
 	var out []insightEntry
 	for _, o := range all {
 		if o.Lane != obs.LaneInsight {
@@ -548,9 +574,7 @@ func (s *server) handleInsights(w http.ResponseWriter, r *http.Request) {
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].sortTime.After(*out[j].sortTime) })
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(out)
+	return out
 }
 
 // askRequest is /v1/ask's body: one free-text question. The question itself is the ANALYST's own

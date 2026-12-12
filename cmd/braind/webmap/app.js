@@ -526,6 +526,162 @@ document.getElementById('ask-input').addEventListener('keydown', (ev) => { if (e
 document.getElementById('sitrep-button').addEventListener('click', () => runReport('sitrep', 'SITREP'));
 document.getElementById('timeline-button').addEventListener('click', () => runReport('timeline', 'timeline'));
 
+// ---------------------------------------------------------------------------
+// Replay surface (brief item 2): a scrubber over the sealed store's own timeline. Every frame
+// is fetched from /v1/replay/snapshot, which reads ONLY stored observations and insights — it
+// never calls the analyst or the fusion engine (server.go's replay.go doc comment) — so nothing
+// here ever triggers a model.
+// ---------------------------------------------------------------------------
+
+const replayCanvas = document.getElementById('replay-map');
+const replayCtx = replayCanvas.getContext('2d');
+let replayBounds = null;
+let replayStartMS = null, replayEndMS = null; // scenario bounds, milliseconds since epoch
+let replaySpeed = 1;
+let replayPlaying = false;
+let replayTimer = null;
+let replayInsightsOpen = new Set();
+
+function resizeReplayCanvas() {
+  if (currentSurface !== 'replay') return;
+  const area = document.getElementById('replay-map-area');
+  replayCanvas.width = area.clientWidth;
+  replayCanvas.height = area.clientHeight;
+}
+window.addEventListener('resize', resizeReplayCanvas);
+
+async function loadReplayTimeline() {
+  resizeReplayCanvas();
+  try {
+    const tl = await (await fetch('/v1/replay/timeline')).json();
+    if (!tl.has_data) {
+      document.getElementById('replay-time').textContent = 'no scenario loaded (empty store)';
+      return;
+    }
+    replayStartMS = Date.parse(tl.start);
+    replayEndMS = Date.parse(tl.end);
+    document.getElementById('replay-scrubber').value = 0;
+    await renderReplayAt(replayStartMS);
+  } catch (e) {
+    document.getElementById('replay-time').textContent = 'braind unreachable: ' + String(e);
+  }
+}
+
+function scrubberToMS(v) {
+  if (replayStartMS == null) return null;
+  const frac = v / 1000;
+  return replayStartMS + frac * (replayEndMS - replayStartMS);
+}
+function msToScrubber(ms) {
+  if (replayStartMS == null || replayEndMS === replayStartMS) return 0;
+  return Math.round(1000 * (ms - replayStartMS) / (replayEndMS - replayStartMS));
+}
+
+async function renderReplayAt(ms) {
+  if (replayStartMS == null) return;
+  ms = Math.min(Math.max(ms, replayStartMS), replayEndMS);
+  const t = new Date(ms).toISOString();
+  document.getElementById('replay-time').textContent = t;
+  document.getElementById('replay-scrubber').value = msToScrubber(ms);
+  try {
+    const snap = await (await fetch('/v1/replay/snapshot?t=' + encodeURIComponent(t))).json();
+    replayBounds = null;
+    const savedBounds = bounds; // project() reads the module-level `bounds`; swap it for the replay draw
+    bounds = null;
+    fitBoundsInto(snap.tracks || [], snap.voice || [], snap.detections || []);
+    drawGrid(replayCtx, replayCanvas);
+    drawTracks(replayCtx, snap.tracks || []);
+    drawVoice(replayCtx, snap.voice || [], []);
+    drawDetections(replayCtx, snap.detections || [], []);
+    bounds = savedBounds;
+    renderReplayInsights(snap.insights || []);
+    renderReplayTranscript(snap.transcript || []);
+    return ms;
+  } catch (e) {
+    document.getElementById('replay-time').textContent = 'braind unreachable: ' + String(e);
+  }
+}
+
+// fitBoundsInto mirrors fitBounds() but sets the module-level `bounds` the shared project()
+// function reads — kept as a tiny wrapper (rather than parameterising project() itself) so the
+// Op surface's own live-tick code above is untouched by replay's addition.
+function fitBoundsInto(tracks, voice, detections) {
+  fitBounds(tracks, voice, detections);
+}
+
+function renderReplayInsights(insights) {
+  const panel = document.getElementById('insights-panel-replay');
+  panel.innerHTML = insights.map(ins => {
+    const open = replayInsightsOpen.has(ins.evidence_id);
+    const img = (open && ins.keyframe_evidence_id)
+      ? `<img src="/v1/keyframe?evidence_id=${encodeURIComponent(ins.keyframe_evidence_id)}" alt="keyframe">`
+      : '';
+    const evidence = open
+      ? `<div class="evidence">${escapeHTML(ins.evidence_id)}<br>cites: ${(ins.cited_evidence_ids || []).map(escapeHTML).join(', ')}</div>${img}`
+      : '';
+    return `<div class="insight" data-ev="${escapeHTML(ins.evidence_id)}">` +
+      `<span class="kind">${escapeHTML(ins.kind)}</span> ${badgeHTML(ins.class)}<br>` +
+      `${escapeHTML(ins.text)}${evidence}</div>`;
+  }).join('') || '<div class="insight">no insights by this time</div>';
+
+  for (const el of panel.querySelectorAll('.insight[data-ev]')) {
+    el.addEventListener('click', () => {
+      const ev = el.getAttribute('data-ev');
+      if (replayInsightsOpen.has(ev)) replayInsightsOpen.delete(ev); else replayInsightsOpen.add(ev);
+      renderReplayInsights(insights);
+    });
+  }
+}
+
+function renderReplayTranscript(entries) {
+  const panel = document.getElementById('replay-transcript');
+  panel.innerHTML = entries.map(e => {
+    const who = e.callsign || e.mumble_user;
+    return `<div class="line"><span class="who">${escapeHTML(who)}</span><span class="t">${escapeHTML(e.start)}</span><br>${escapeHTML(e.text)}</div>`;
+  }).join('') || '<div class="line">no transcript by this time</div>';
+}
+
+document.getElementById('replay-scrubber').addEventListener('input', (ev) => {
+  stopReplayPlayback();
+  renderReplayAt(scrubberToMS(Number(ev.target.value)));
+});
+
+function stopReplayPlayback() {
+  replayPlaying = false;
+  document.getElementById('replay-play').innerHTML = '&#9654; play';
+  if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+}
+
+function startReplayPlayback() {
+  if (replayStartMS == null) return;
+  replayPlaying = true;
+  document.getElementById('replay-play').innerHTML = '&#10074;&#10074; pause';
+  let ms = scrubberToMS(Number(document.getElementById('replay-scrubber').value));
+  const tickMS = 500; // wall-clock cadence; simulated time advances tickMS * replaySpeed per tick
+  replayTimer = setInterval(async () => {
+    ms += tickMS * replaySpeed;
+    if (ms >= replayEndMS) {
+      await renderReplayAt(replayEndMS);
+      stopReplayPlayback();
+      return;
+    }
+    await renderReplayAt(ms);
+  }, tickMS);
+}
+
+document.getElementById('replay-play').addEventListener('click', () => {
+  if (replayPlaying) stopReplayPlayback(); else startReplayPlayback();
+});
+
+for (const speed of [1, 4, 16]) {
+  document.getElementById('replay-speed-' + speed).addEventListener('click', () => {
+    replaySpeed = speed;
+    for (const s of [1, 4, 16]) {
+      document.getElementById('replay-speed-' + s).classList.toggle('active', s === speed);
+    }
+  });
+}
+
 loadRailFooter();
 tick();
 setInterval(tick, 2000);

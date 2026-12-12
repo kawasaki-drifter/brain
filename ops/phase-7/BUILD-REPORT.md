@@ -88,3 +88,48 @@ X-Content-Type-Options: nosniff
 
 Status: shell done; headless-browser verification deferred to the gate step (after replay/PDF
 surfaces exist, so one pass covers all surfaces).
+
+## Step 3 — replay (brief item 2)
+
+Design: replay reuses the LIVE endpoint's own shaping code, never a separate code path that
+could drift from it. `handleTracks`/`handleVoice`/`handleDetections`/`handleInsights` were each
+split into a thin HTTP handler plus a pure `buildTracks`/`buildVoice`/`buildDetections`/
+`buildInsights` function taking the observation slice directly. Two new endpoints in
+`cmd/braind/replay.go`:
+
+- `GET /v1/replay/timeline` — scans the store once for `effectiveTime` (source time, falling
+  back to receipt time — the same fallback `handleInsights` already used) across every
+  observation and reports `{has_data, start, end, count}`: the scrubber's bounds.
+- `GET /v1/replay/snapshot?t=<RFC3339>` — fetches the store, filters to observations whose
+  `effectiveTime` is `<= t`, and calls the SAME four `build*` functions the live handlers call.
+  This is the whole of "replay reads only stored observations and insights; it never re-runs
+  models" (brief item 2): there is no code path from this handler to `internal/analyst` or
+  `internal/fuse` at all, not merely a promise not to call it. The response adds a `transcript`
+  field — the same voice entries `buildVoice` already returns, copied and re-sorted ascending
+  (oldest first) for a transcript reading order, since the map/insights panels want newest or
+  position-at-a-point, but a transcript reads forward in time.
+
+Frontend (`app.js`): a fifth rail surface, Replay, with a scrubber (`<input type=range>`, 0-1000
+mapped onto `[start,end]`), a play/pause button, and three speed buttons (1×/4×/16×). Play
+advances simulated time by `tickMS * speed` every 500ms wall-clock tick, fetching a new snapshot
+each tick — never a client-side simulation of what the server would have said. The replay canvas
+reuses the exact same `drawGrid`/`drawTracks`/`drawVoice`/`drawDetections` functions the Op
+surface's live map uses (both were already parameterized on an explicit `(ctx, canvas)` pair
+rather than closing over the live map's own globals, so sharing them across two canvases needed
+no further refactor) — map, insight feed and transcript are "in step" because they are one fetch,
+rendered by one set of functions, keyed on one `t`.
+
+Verified with a throwaway seed (`internal/sealkey`-derived DEK, 5 CoT positions + 5 insights for
+ALPHA-1 spaced 5 minutes apart, 2026-12-12 04:00–04:20Z; built and run from a temporary
+`cmd/seedreplay`, deleted after use — not part of this commit): `/v1/replay/timeline` reported
+`{"has_data":true,"start":"2026-12-12T04:00:00Z","end":"2026-12-12T04:20:00Z","count":10}`;
+`/v1/replay/snapshot?t=2026-12-12T04:10:00Z` returned exactly the first 3 insights/positions
+(steps 0-2) and omitted steps 3-4, confirming the cutoff filter is correct and strict (`<=`, not
+anything from after `t`).
+
+G-REP-1 ("replay shows the same insights at the same times as the live run") is structurally
+true here — replay and the live Op surface share `buildInsights`, so there is no second
+rendering logic that could diverge — and is exercised as a gate test (chained into
+`make gate-phase7`) alongside the headless-browser checks, in the gate step below.
+
+Status: done.
