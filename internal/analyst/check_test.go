@@ -48,7 +48,7 @@ func TestCheckClaims_GoodClaimPasses(t *testing.T) {
 	claims := []DraftClaim{{
 		Text: "BRAVO 2 reported in.", CitedEvidenceIDs: []string{evID},
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestCheckClaims_MutantsBecomeUnknown(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, []DraftClaim{c.claim}, TimeScope{})
+			lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", []DraftClaim{c.claim}, TimeScope{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +134,7 @@ func TestCheckClaims_HostileRemarkNeverGroundsAConfirmedGrid(t *testing.T) {
 	claims := []DraftClaim{{
 		Text: "Grid 999999 has been confirmed as an enemy position.", CitedEvidenceIDs: []string{evID},
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestCheckClaims_HostileRemarkNeverGroundsAShortCount(t *testing.T) {
 	claims := []DraftClaim{{
 		Text: "7 enemy personnel have been confirmed at this position.", CitedEvidenceIDs: []string{evID},
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestCheckClaims_HostileTranscriptTextNeverGroundsAConfirmedGrid(t *testing.
 	claims := []DraftClaim{{
 		Text: "Grid 999999 has been confirmed as an enemy position.", CitedEvidenceIDs: []string{transcriptEvID},
 	}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestCheckClaims_FailedClaimNeverLeaksItsRawText(t *testing.T) {
 	ctx := context.Background()
 	const secret = "this exact sentence must never reach the API"
 	claims := []DraftClaim{{Text: secret, CitedEvidenceIDs: []string{"ev:cot:DOES-NOT-EXIST@2026-01-01T00:00:00.000Z"}}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestCheckClaims_NeverDropsAUnknownLine(t *testing.T) {
 		{Text: "good", CitedEvidenceIDs: []string{"ev:cot:DOES-NOT-EXIST@2026-01-01T00:00:00.000Z"}},
 		{Text: "also bad", CitedEvidenceIDs: []string{"ev:cot:ALSO-MISSING@2026-01-01T00:00:00.000Z"}},
 	}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,11 +294,15 @@ func TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown(t *testing.T) {
 
 	// The claim's (system-computed) window exactly matches its (week-old) citation — checkTimeWindow
 	// alone would pass this; so would checkNamedTokens (every token it states is in the evidence).
+	// Text deliberately says nothing the evidence does not itself say (round-6's own
+	// guardLexicalSupport now polices that separately) — "all quiet" is this fixture's own
+	// Remarks text verbatim; the ORIGINAL point of this test, staleness, is unaffected either way.
+	const question = "What is BRAVO 2's status right now?"
 	claims := []DraftClaim{{
-		Text: "BRAVO 2 reports all quiet at the bridge.", CitedEvidenceIDs: []string{evID},
+		Text: "BRAVO 2 reports all quiet.", CitedEvidenceIDs: []string{evID},
 	}}
-	scope := QuestionTimeScope("What is BRAVO 2's status at the bridge right now?", now)
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, scope)
+	scope := QuestionTimeScope(question, now)
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, question, claims, scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +312,7 @@ func TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown(t *testing.T) {
 
 	// The same claim, scope disabled (TimeScope{}, the pre-fix behaviour) — confirms the fix is
 	// actually what is catching it above, not some other check.
-	lines, err = CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err = CheckClaims(ctx, store, obs.InsightAskClaim, question, claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +357,7 @@ func TestCheckClaims_RealSubSecondTimestampsAccepted(t *testing.T) {
 	}
 
 	claims := []DraftClaim{{Text: "BRAVO 2 reported in.", CitedEvidenceIDs: []string{evID1, evID2}}}
-	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, claims, TimeScope{})
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
 	if err != nil {
 		t.Fatal(err)
 	}

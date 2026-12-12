@@ -85,7 +85,7 @@ func Report(ctx context.Context, store *obs.Store, drafter Drafter, kind report.
 					Lines: []Line{unknownLine("drafting failed for this section (see server log)")}}
 				return nil
 			}
-			lines, err := CheckClaims(gctx, store, obs.InsightReportClaim, drafts, scope)
+			lines, err := CheckClaims(gctx, store, obs.InsightReportClaim, sec.Question, drafts, scope)
 			if err != nil {
 				return fmt.Errorf("analyst: report: checking section %q: %w", sec.Label, err)
 			}

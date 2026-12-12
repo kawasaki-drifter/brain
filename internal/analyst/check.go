@@ -74,7 +74,16 @@ type Line struct {
 // actually CITES, never against the claim's own window (that is §4.3 point 2 / checkTimeWindow's
 // job, a different, internally-consistent-only check). The zero value (TimeScope{}) disables
 // this check entirely, for callers not themselves testing it.
-func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, claims []DraftClaim, scope TimeScope) ([]Line, error) {
+//
+// question is round-6's own addition: the user's actual question text (Ask) or "" (Report — see
+// below), fed only to guardQuestionRelevance. Report's call site passes its own section's fixed
+// prompt text, not a user question at all; guardQuestionRelevance is deliberately NOT run for
+// obs.InsightReportClaim (see the call below) because a report section's prompt is a broad,
+// categorical template ("Summarise the current tactical situation...") rather than a specific
+// question a claim could fail to "address" the way Q2 failed to address "what is the fuel
+// status" — applying the same guard there would refuse a section's own words-of-the-template, not
+// an off-topic restatement of a DIFFERENT fact, the actual defect round 6 is closing.
+func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, question string, claims []DraftClaim, scope TimeScope) ([]Line, error) {
 	out := make([]Line, 0, len(claims))
 	for _, c := range claims {
 		windowStart, windowEnd, err := computeClaimWindow(ctx, store, c.CitedEvidenceIDs)
@@ -97,6 +106,22 @@ func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, cl
 		}
 		if err == nil && res.OK {
 			res, err = checkQuestionTimeScope(ctx, store, c, scope)
+		}
+		if err == nil && res.OK {
+			res = contentCheckResult(guardContentlessClaim(c.Text))
+		}
+		if err == nil && res.OK {
+			res = contentCheckResult(guardAbsenceDenial(c.Text))
+		}
+		if err == nil && res.OK && kind == obs.InsightAskClaim {
+			res = contentCheckResult(guardQuestionRelevance(question, c.Text))
+		}
+		if err == nil && res.OK {
+			var evidenceText string
+			evidenceText, err = citedEvidenceText(ctx, store, c.CitedEvidenceIDs)
+			if err == nil {
+				res = contentCheckResult(guardLexicalSupport(c.Text, evidenceText))
+			}
 		}
 		if err != nil {
 			return nil, fmt.Errorf("analyst: evidence check: %w", err)
@@ -255,6 +280,39 @@ func checkQuestionTimeScope(ctx context.Context, store *obs.Store, c DraftClaim,
 		}
 	}
 	return fuse.CheckResult{OK: true}, nil
+}
+
+// contentCheckResult adapts a round-6 guard's (ok, reason) return into the same fuse.CheckResult
+// shape every other §4.3-adjacent check in this file already returns, so CheckClaims' own chain
+// of checks reads uniformly regardless of which package named the failure.
+func contentCheckResult(ok bool, reason string) fuse.CheckResult {
+	if ok {
+		return fuse.CheckResult{OK: true}
+	}
+	return fuse.CheckResult{OK: false, Failed: reason}
+}
+
+// citedEvidenceText concatenates the raw payload bytes of every observation ids resolves to — the
+// haystack guardLexicalSupport compares a claim's content words against. Deliberately the WHOLE
+// payload (not checkFreeTextLaundering's narrower structured-only haystack): a transcript's own
+// free-text field is where this product's real grounded vocabulary ("white pickups", "personnel
+// dismounted") actually lives, measured directly against this phase's own Bridge scenario
+// fixture — narrowing it the way the numeric injection guard does would refuse Q1's own correct,
+// fully-grounded answer, not just an adversarial one (see guardLexicalSupport's own doc comment
+// for the residual this leaves open).
+func citedEvidenceText(ctx context.Context, store *obs.Store, ids []string) (string, error) {
+	var b strings.Builder
+	for _, id := range ids {
+		cited, err := store.ByEvidenceID(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		for _, o := range cited {
+			b.Write(o.Payload)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String(), nil
 }
 
 // structuredHaystack renders the STRUCTURED subset of one observation's payload — excluding any
