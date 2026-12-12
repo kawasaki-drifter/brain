@@ -3,6 +3,8 @@ module brain
 go 1.26.4
 
 require (
+	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/chromedp v0.24.8
 	github.com/go-pdf/fpdf v0.9.0
 	github.com/pion/opus v0.1.0
 	github.com/shota3506/onnxruntime-purego v0.0.0-20260315223538-8db8bd7424b2
@@ -18,6 +20,7 @@ require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/ebitengine/purego v0.9.0 // indirect
 	github.com/emirpasic/gods v1.18.1 // indirect
+	github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect

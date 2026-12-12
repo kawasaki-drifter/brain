@@ -110,6 +110,18 @@ through the magazine. Full method, numbers and honesty notes in
 | Fetched from | `https://proxy.golang.org` via `go get github.com/go-pdf/fpdf@v0.9.0`, vendored (`go mod vendor`, CLAUDE.md rule 6). |
 | Used for | `cmd/braind/exportpdf.go`'s `renderReportPDF`: SITREP/timeline export to a downloadable PDF (phase-7 brief item 3) — every line with its class and evidence IDs, UNKNOWN lines included, JPEG keyframes embedded inline, a "SYNTHETIC / DEMO DATA" header with generation time and the generator model+digest. Content streams are generated UNCOMPRESSED (`pdf.SetCompression(false)`) so the phase-7 gate's text-presence checks can byte-search the file directly, the same posture `services/export/pdfwriter.go`'s own doc comment already takes for the SAME reason — but that package itself is untouched: it is superConductor's unmodified classification-export shell (a signed hold-to-confirm gesture bound to an operator keypair), a different trust boundary than "a browser downloads a PDF over loopback," so this phase writes its own, much smaller renderer rather than retrofitting that one. |
 
+## Headless-browser gate (`github.com/chromedp/chromedp`)
+
+*Phase 7 gate G-UI-1/G-UI-2: "headless browser check."*
+
+| | |
+|---|---|
+| Library | `github.com/chromedp/chromedp` v0.24.8 + `github.com/chromedp/cdproto` v0.161.4 — drives a real Chrome over the DevTools Protocol. Pure Go; no bundled browser binary. |
+| Licence | **MIT** (both modules, "Copyright (c) 2016-2026 Kenneth Shaw"). |
+| Fetched from | `https://proxy.golang.org`, vendored (`go mod vendor`, CLAUDE.md rule 6). Indirect dependency `github.com/go-json-experiment/json` — BSD-3 ("Copyright (c) 2020 The Go Authors"). |
+| Runs against | Google Chrome.app, already installed on this Mac (not fetched by this build) — launched headless (`--headless`) via `chromedp.NewExecAllocator`. |
+| Used for | `cmd/braind/gate_ui_test.go`'s `TestGateUI1_HostileStringsRenderInert` / `TestGateUI2_ZeroNonLoopbackRequests` — the only place this repo drives a real browser; test-only, never a runtime dependency of `braind` itself. |
+
 ## ffmpeg KLV samples
 
 | | |
