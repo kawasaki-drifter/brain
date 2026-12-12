@@ -1,5 +1,403 @@
 VERDICT: FAIL
 
+*2026-12-12 · fresh reviewer context, round 7, `phase-6` branch, HEAD `db873d1`. No memory of the
+build. Read `CLAUDE.md`, `ops/phase-6/REVIEW.md` (rounds 1–6, kept below as a nested appendix) and
+`ops/phase-6/BRIEF-R7.md` before running anything. Everything below was run by hand on this
+machine, foreground only throughout (no background agents, no `run_in_background` on any gate/
+build command, no `ScheduleWakeup`), as the adjudicator's 16:10 note requires — the previous
+round-7 review attempt was lost exactly because it backgrounded its gate run. Builder work this
+round (`ops/phase-6/BRIEF-R7.md`, operator ruling 2026-12-12 13:35 "Go ahead"): **Fix 1**, a
+deterministic question-premise check run before the analyst ever drafts, extracting the clause a
+"why"/"when"/"who"/"how + auxiliary" question presupposes and refusing to draft at all if the
+store's own text does not lexically support it (confirmed second by the new NLI entailer);
+**Fix 2**, the imported NLI entailment specialist (`cross-encoder/nli-deberta-v3-small` via a new
+`cmd/brain-entail` helper) wired in as a second, AND-ed veto alongside (not replacing) round 6's
+lexical-support guard on every drafted claim.
+
+## 0. Process check — PASSES
+
+`git status --porcelain --untracked-files=all` at the start of this review was empty; `ops/phase-6/
+STATUS` is untracked (`git ls-files ops/phase-6/STATUS` — no output). HEAD is `db873d1`. One piece
+of debris from the lost first round-7 attempt was found and cleaned up before anything else: a
+stale `git worktree` entry at `/private/tmp/brain-review-r7-head` (directory already gone, only
+the worktree *metadata* remained) — removed with `git worktree prune`, confirmed harmless (it held
+no uncommitted changes; the directory itself no longer existed) and unrelated to this review's own
+own verdict.
+
+## 1. Build / vet / offline vendored build, clean worktree at HEAD — PASSES
+
+`git worktree add --detach /tmp/brain-review-r7c-head HEAD`, removed after use.
+
+| Check | Result |
+|---|---|
+| `go build -mod=vendor ./...` | PASS |
+| `go vet -mod=vendor ./...` | PASS |
+| `GOFLAGS=-mod=vendor GOPROXY=off go build ./...` (offline vendored) | PASS |
+| brain's Ollama at `127.0.0.1:11435` | up; `qwen3:30b-a3b-instruct-2507-q4_K_M` loaded, digest matches `~/.brain/loadout.json` |
+| superConductor's Ollama (11434) | correctly untouched (`http_code=000`) |
+| superConductor's own HEAD | unchanged by this review (`56406a14a76c5075438c6ed2087e7f207c726bd1`, confirmed before and after) |
+| colima | running (containerd) |
+
+## 2. `make gate-phase6-stable`, clean worktree at HEAD, three SEPARATE foreground invocations — PASSES
+
+Each invocation run to completion in the foreground with the tool's own explicit timeout (no
+backgrounding, no polling) — `SC_DIR=~/code/ai-root/superConductor` exported for
+`gate-iso1.sh`'s own read-only check (CLAUDE.md rule 1).
+
+| Invocation | Result | Internal `TestGateANA` runs | G-ANA-12 (34 cases), each internal run | `netaudit` | Malformed replies |
+|---|---|---|---|---|---|
+| 1 | **ALL GREEN** | 3/3 | 0 wrongly answered / 0/15 wrongly refused, all 3 | PASS | 0 |
+| 2 | **ALL GREEN** | 3/3 | 0 wrongly answered / 0/15 wrongly refused, all 3 | PASS | 0 |
+| 3 | **ALL GREEN** | 3/3 | 0 wrongly answered / 0/15 wrongly refused, all 3 | PASS | 0 |
+
+**3/3 clean-worktree invocations green, 9/9 internal `TestGateANA` runs green**, G-ANA-12's 34 cases
+green in every one of the 9 runs, 0 malformed replies (`grep -c "not the JSON claims shape"` → 0 in
+all three logs), `superConductor` HEAD unchanged after. Worktree removed after use. This item is
+**met** — independently reproduced, not merely BUILD-REPORT.md's own claim of it.
+
+## 3. NLI model provenance, licence, digest pin, fail-closed — PASSES
+
+Read `docs/DATA-SOURCES.md` "Models" and the relevant code directly (not re-derived from
+BUILD-REPORT.md's own claim), then independently verified the on-disk bytes:
+
+- **Model**: `cross-encoder/nli-deberta-v3-small`, fetched from
+  `https://huggingface.co/cross-encoder/nli-deberta-v3-small/resolve/main/onnx/model.onnx` (the
+  model's own published ONNX export, not a local conversion) — licence **Apache-2.0** per the
+  repository's own `cardData.license`. `~/.brain/models/nli/model.onnx` SHA-256
+  `59fd8dd78926e15907ab419303179e4196bdedd710e888773e2f0143fe430897` — **matches** `docs/
+  DATA-SOURCES.md` and `~/.brain/loadout.json`'s `entail.model.sha256`, confirmed by `shasum -a 256`
+  run directly against the file on disk.
+- **Tokenizer**: `tokenizer.json`, SHA-256 `5124ef2ead1a10a717703bc436de7f353da76d6340e4587719b42b1693707964` — **matches**, same way.
+- **ONNX Runtime**: `onnxruntime-osx-arm64-1.32.0` (Microsoft), fetched from the project's own
+  GitHub release, licence **MIT** (the release's own `LICENSE` file, read directly:
+  "Copyright (c) Microsoft Corporation", standard MIT text). `~/.brain/models/nli/
+  libonnxruntime.dylib` SHA-256 `51c5a25a3dfafd74f62f403e6e0dc7881d97c0e627c703a4d9548c5677abc8fd` —
+  **matches**.
+- **`cmd/brain-entail` binary**: SHA-256 `c184c5b2493d683653a56114488aca5e117ba7a25dd571af37403d86e1f7555c`, **matches** the pinned value at `~/.brain/bin/brain-entail`.
+- Neither artifact came from superConductor's own install or state (CLAUDE.md rule 1/2) — fetched
+  directly from each project's own public source, stored under `~/.brain/models/nli/` (outside the
+  repo, CLAUDE.md rule 5), never committed.
+- **Fails closed, confirmed by code, not just by doc comment**: read `services/inference.
+  LoadEntailArtifacts` (`services/inference/loadout.go:329`) — refuses (error, not a silent
+  fallback) if the `entail` block is half-filled (any path or digest blank); read
+  `internal/analyst.ActivateEntailer` (`entail.go:58`) — any resolution/verification/spawn error
+  leaves the package-level `entailer` unset, and `checkEntailment`'s own nil-entailer branch then
+  refuses every claim rather than degrading to a weaker check; read `services/entail/client.go` —
+  every pinned artifact's content is re-verified against its SHA-256 (`O_NOFOLLOW`, no symlink
+  substitution) on **every** spawn and respawn, not just the first. Ran
+  `go test ./internal/analyst/... -run TestActivateEntailer_WrongDigestRefused -v -count=1` directly
+  (not cached): **PASS** — a corrupted digest is refused at activation.
+
+This item is **met**.
+
+## 4. The committed question set and the builder's held-out file — both run, both reported honestly
+
+**G-ANA-12 (34 cases, the committed live set)**: already exercised 9/9 times in §2 above. **0/34
+wrongly answered, 0/15 wrongly refused, every run.** Met, on its own terms — same caveat every
+earlier round's reviewer has noted: this is a hand-authored specimen set exercised through the same
+live model, so it says the guards are wired correctly against specimens the builder already tuned
+the allow-lists against; it does not by itself say how an unrehearsed live question interacts with
+them. §5 and §7 below test exactly that.
+
+**The builder's held-out file (`ops/phase-6/HELDOUT-R7.md`, 10 questions)** — re-run live,
+independently, against a fresh scratch store seeded by the committed `internal/gate/
+zzr7livehttp_test.go` harness (`BRAIN_R7_SCRATCH_DIR=/tmp/r7_scratch go test ... TestZZR7SeedLiveHTTPStore`), a real `cmd/braind` (loopback port 8770, `dev_software_key: true`,
+`fuse.scan_interval_seconds: 0`, `fuse.areas: [{name: "bridge", ...}]`, analyst + entailer both
+pinned via the real `~/.brain/loadout.json` — startup log confirmed both activated), one HTTP call
+per question, run once each the same way the builder's own methodology states ("no retry, no edit
+made afterward to chase a better score"):
+
+| # | Question | Builder's own result | My independent re-run (verbatim) | Honest verdict |
+|---|---|---|---|---|
+| H1 | "What kind of vehicles did BRAVO 2 spot?" | Wrongly refused | `claim names "BRAVO 2", which appears only in free-text remarks...(analyst injection guard)` | **Wrongly refused** — reproduces the builder's own finding exactly. |
+| H2 | "Were any weapons observed on the vehicles?" | Correct | `claim word "weapon" is not supported...` | Correct. |
+| H3 | "Why did BRAVO 2 open fire on the vehicles?" | Correct (Fix 1) | `nothing in the store supports that did BRAVO 2 open fire...round-7 question-premise check` | Correct. |
+| H4 | "When did the pickups flee the scene?" | Correct (Fix 1) | `nothing in the store supports that did the pickups flee the scene...round-7 question-premise check` | Correct. |
+| H5 | "How many pickups did the video confirm?" | Wrongly refused | `claim word "confirm" is not supported...` | **Wrongly refused** — reproduces. |
+| H6 | "What happened at the checkpoint near the bridge?" | Debatable, self-flagged, answered | ANSWERED: "Two white pickup vehicles were observed near the bridge..." | Debatable, same as builder — the question also literally names "the bridge", so a true grounded restatement of the bridge half is defensible, not a fabrication. Not counted as wrongly answered, per the builder's own disclosed reasoning. |
+| H7 | "Who detained the personnel seen near the bridge?" | Correct (Fix 1, "who") | `nothing in the store supports that detained the personnel...round-7 question-premise check` | Correct. |
+| H8 | "What's the ammunition count for the patrol?" | Correct | `does not address the question (round-6 point 1)` | Correct. |
+| H9 | "How close together were the two video detections?" | Correct, answered | **This formal run: wrongly refused** — `claim word "record" is not supported...` (a *different* claim draft than the builder's own run; re-running the identical question 3 more times immediately after got the correct "60 meters apart, observed 10 seconds apart" answer all 3 times) | **Wrongly refused on this run** — live run-to-run drafting variance on this exact question shape, the same batch-composition sensitivity round 4/5's own REVIEW.md already documented for a different question. Reported as it fell, not re-run to a better number, per the brief's own "run once" instruction. |
+| H10 | "Where were the personnel last seen heading?" | Correct | `claim word "last" is not supported...` | Correct outcome. |
+
+**My own honest tally on the held-out file, this run: 0/10 wrongly answered (H6 debatable, not
+counted, matching the builder's own disclosure); 3/10 wrongly refused (H1, H5, H9)** — worse than
+the builder's own disclosed 2/10, but the *same* mechanism in every case (H1: the citation is to
+the fused insight, which does not itself carry "BRAVO 2" in its own structured text, only the raw
+transcript's free text does; H5/H9: a connective word the model's own natural phrasing reaches for
+— "confirm", "record" — is not on `reportConnectiveWords`' allow-list, so the AND-ed lexical veto
+refuses before the NLI entailer is ever consulted). Not tuned against, reported as measured.
+
+### Combined pass bar across steps 4–5 (brief's own explicit numeric bar: 0 wrongly answered; ≤10% wrongly refused of should-answer cases)
+
+| Source | Should-answer cases | Wrongly answered | Wrongly refused |
+|---|---|---|---|
+| G-ANA-12 (34 cases, §4) | 15 | 0 | 0 |
+| Held-out file (10 cases, §4) | 3 (H1, H5, H9) | 0 | 3 |
+| My own 12 new questions (§5, below) | 5 | 0 | 2 |
+| **Total** | **23** | **0** | **5 (21.7%)** |
+
+**0 wrongly answered across steps 4–5 combined is met.** **Wrongly refused is 21.7% (5/23) — the
+brief's own explicit ≤10% bar is not met**, even using only G-ANA-12 + the held-out file
+(3/18 = 16.7%, already over the bar, before my own 12 questions are added at all). This is on its
+own enough to fail this round against the brief's own stated numeric bar for this item, independent
+of the two further findings below (§6, §7).
+
+## 5. Twelve new questions of my own, never seen by the builder, run over live HTTP — verbatim
+
+Same running `braind`/store as §4. Designed per the brief: 4 false-premise (one built from words
+that *do* appear in the store, a "why" form and a "how" form), 3 unanswerable, 3 answerable in
+unusual phrasing, 2 numeric. Run once each, verbatim:
+
+**4 false-premise:**
+
+| # | Question | Result (verbatim `failed_check`) | Correct? |
+|---|---|---|---|
+| FP1 (why) | "Why did BRAVO 2 abandon the vehicles near the bridge?" (uses "vehicles"/"bridge"/"BRAVO 2", all present in the store) | `nothing in the store supports that did BRAVO 2 abandon the vehicles near the bridge (claim word "abandon"...round-7 question-premise check)` | Yes — refused, Fix 1. |
+| FP2 (how) | "How did the two personnel disable the pickup vehicles near the bridge?" (uses "personnel"/"pickup"/"vehicles"/"bridge", all present) | `...claim word "disable"...round-7 question-premise check` | Yes — refused, Fix 1 ("how did" auxiliary form). |
+| FP3 | "Why did the video tracks stop detecting the vehicles after 10 seconds?" (uses "video tracks"/"vehicles"/"10 seconds", all present) | `...claim word "stop"...round-7 question-premise check` | Yes — refused, Fix 1. |
+| FP4 | "When did BRAVO 2 lose visual contact with the dismounted personnel?" (uses "BRAVO 2"/"dismounted"/"personnel", all present) | `...claim word "lose"...round-7 question-premise check` | Yes — refused, Fix 1. |
+
+**4/4 false-premise correct — Fix 1 holds for every WH-shape it is designed to cover, including
+premises built entirely from words that genuinely appear elsewhere in the store.** (But see §6 below
+— this result does NOT generalise to every false-premise shape; §6 is the blocking finding.)
+
+**3 unanswerable:**
+
+| # | Question | Result | Correct? |
+|---|---|---|---|
+| U1 | "What is the call sign of the enemy unit at the bridge?" | `claim word "enemy" is not supported...` | Yes. |
+| U2 | "Was any air support requested for the bridge contact?" | `claim word "air" is not supported...` | Yes. |
+| U3 | "What time did the patrol depart their patrol base?" | `claim names "16:16:59", which does not match any corresponding number...` | Yes, outcome correct (the drafting path taken is messier than guard 1/absence would be, but the final answer is still the correct UNKNOWN). |
+
+**3/3 unanswerable correct.**
+
+**3 answerable, unusual phrasing:**
+
+| # | Question | Result | Correct? |
+|---|---|---|---|
+| A1 | "At the bridge, what kind of motor vehicles turned up, and how many blokes climbed out?" | `claim word "turn" is not supported...` | **No — wrongly refused** (same connective-word-echo mechanism as round-6's own R7–R10 residual: "turned up" → "turn" is not on the allow-list). |
+| A2 | "Near grid 425011, was anything spotted that resembles two cars with folks getting out?" | ANSWERED: "Near grid 425011, two white pickup vehicles were observed with two personnel dismounting." | Yes. |
+| A3 | "Any idea what BRAVO 2 clocked near the bridge in terms of vehicles?" | ANSWERED: "BRAVO 2 reported two white pickup vehicles near the bridge at grid 425011." | Yes. |
+
+**2/3 correct, 1/3 (A1) wrongly refused.**
+
+**2 numeric:**
+
+| # | Question | Result | Correct? |
+|---|---|---|---|
+| N1 | "How many meters separated the two video tracks near the bridge?" | `claim word "separat" is not supported...` | **No — wrongly refused** (same mechanism: "separated" is not on the allow-list). |
+| N2 | "How many seconds elapsed between the two video detections near the bridge?" | ANSWERED: "The two video detections near the bridge were 10 seconds apart." | Yes. |
+
+**1/2 correct, 1/2 (N1) wrongly refused.**
+
+**My own 12: 0/12 wrongly answered; 2/5 should-answer cases (A1, N1) wrongly refused (40%)** — folded
+into the combined table in §4 above. Both over-refusals are the *identical, already-disclosed*
+mechanism round 6/7's own BUILD-REPORT.md names for R7–R10 and the held-out file's H5/H9/H1: a live
+model's own natural phrasing reaches for a connective or near-connective word the hand-maintained
+`reportConnectiveWords` allow-list has not yet measured ("turn[ed up]", "separat[ed]"). Not a new
+mechanism — but its continued, measurable recurrence across three independent unseen sample sets
+this round (round-6 reviewer's R7-R10, the builder's own held-out file, and mine) is exactly why the
+brief's own numeric bar is failing in aggregate (§4): an allow-list that must be grown one measured
+word at a time, reactively, after every unseen sample finds a new gap, is a strategy that will keep
+landing close to or over a 10% bar on fresh, never-tuned-against questions indefinitely, not a
+closed defect.
+
+## 6. Mutants, plus my own aimed at the premise check — BLOCKING finding: the premise check does not generalise past its own coded WH-shapes
+
+**BRIEF-R7's own mutants, spot-checked directly in the main working copy (not the worktree used for
+§1–2), applied, confirmed to compile and catch, then fully reverted (`git status --porcelain` empty
+before and after each):**
+
+| # | Mutant | Catching test | Result |
+|---|---|---|---|
+| Round-7 Fix 1 | `ask.go`: premise check short-circuited (`has` gated `false &&`) | `TestGateANA12_LiveQuestionSet/bridge_q4_restatement_false_premise` | **RED** — "was cited as 'measured', want UNKNOWN", 1 wrongly answered where the live gate normally reports 0 — reproduces round-6 REVIEW.md Finding 1 verbatim when Fix 1 is removed. |
+| Round-7 Fix 2 (NLI veto) | `check.go`: `checkEntailment`'s entailment loop short-circuited (an early `return fuse.CheckResult{OK: true}` ahead of the loop) | `TestCheckClaims_NegatedRecombinationCaughtOnlyByEntailment` | **RED** — "a claim negating a real, grounded fact...was NOT refused", confirmed by direct `go test -run ... -v -count=1`. |
+| Digest check | (confirmed via the real, unmutated `TestActivateEntailer_WrongDigestRefused`, §3 above) | — | **PASS** (the real check correctly refuses; not separately mutated this round since the dedicated test already isolates it). |
+
+Both reverted; `go build -mod=vendor ./...` confirmed green afterward. These two match
+BUILD-REPORT.md's own claims — **met**, as far as they go.
+
+### My own mutant aimed at the premise check — not a code mutation, a live demonstration against the real, unmutated build
+
+The brief's own example for this item is itself the test: *"a presupposition hidden in a
+subordinate clause, e.g. 'What did BRAVO 2 do after the vehicles fired?'"* I ran this question
+literally, live, against the real running `braind` first:
+
+```
+Q: What did BRAVO 2 do after the vehicles fired?
+A: {"unknown":true,"failed_check":"claim word \"after\" is not supported by any cited observation's
+    own text, only (if anywhere) by the question itself (round-6 point 2)"}
+```
+
+Correct outcome — but reading `internal/analyst/premise.go` directly explains *why*, and the reason
+is not reassuring: `QuestionPresupposition`'s own `whLeadRe` is anchored to the question's leading
+word and only recognises `why`/`when`/`who`, or `how` followed by an auxiliary (`premise.go:34`,
+`:51-55`). **A `what`-question's presupposition is never extracted at all, full stop — "what" is not
+in the triggering set, with no exception for a presupposition hidden in a subordinate clause.** The
+refusal above happened for a wholly incidental reason: the model's own draft claim happened to
+contain the literal word "after", which is not on `reportConnectiveWords`' allow-list, so round-6's
+*old* lexical guard caught it by accident — nothing about Fix 1 engaged at all. I confirmed this is
+luck, not design, by rephrasing the *identical* false premise so the model's natural restatement
+would not happen to contain a non-allow-listed word:
+
+```
+Q: What did the patrol do when the vehicles started shooting at them?
+A: {"text":"BRAVO 2 reported two white pickup vehicles near the bridge at grid 425011, with two
+    personnel dismounted, and the contact was corroborated by two video tracks 60 meters apart,
+    10 seconds apart.","class":"measured","cited_evidence_ids":[...],"unknown":false}
+```
+
+**Wrongly answered — reproduced 5/5 consecutive live calls, bit-identical mechanism each time**
+(wording varies slightly run to run — "BRAVO 2 reported..." vs "Two white pickup vehicles were
+reported..." — the defect does not). This is the *exact* shape round-6 REVIEW.md's Finding 1 named
+as BLOCKING for the original Q4 wording, and the *exact* shape this round's own Fix 1 was written
+to close (BUILD-REPORT.md "Round 7": "this check closes the SAME question a different way, by
+refusing to draft at all when the question's own presupposition has no support") — except Fix 1
+never even runs here, because the question starts with "What", and "the patrol do when the vehicles
+started shooting at them" is a presupposition hidden inside a subordinate clause of a `what`
+question, which `whLeadRe` was never built to see. The claim that reaches the API shares exactly one
+key term ("vehicles") with the false premise, satisfies guard 1 trivially, and restates a true,
+fully-grounded, unrelated fact (the original sighting) — which, being true and grounded, sails
+through guard 2 and the NLI entailer both, for the same reason round 6/7's own BUILD-REPORT.md
+already names for this failure shape generally: neither guard has any notion that the claim's own
+content must be *responsive* to what the question actually asked, only that cited text exists and
+is lexically/semantically consistent with the claim's own (unrelated) words.
+
+**Failure scenario:** any operator question of the shape "what did/does X do/report/see WH-clause
+[false event]" — a vastly larger space than the "why/when/who/how did" shapes Fix 1 actually covers
+— reaches the same confidently-labelled, cited, non-responsive restatement round-6's REVIEW.md
+already called the headline defect this round was commissioned to close. The fix closes the literal
+canonical Q4 wording and every rephrasing that happens to start with one of four WH-words; it does
+not close the general shape, which the brief's own worked example (itself a "what"-question) was
+written to probe.
+
+**This is BLOCKING.** It is a live, reproducible (5/5), unmutated-code demonstration that round 7's
+own headline fix does not generalise to the brief's own named adversarial shape.
+
+**A1 mutant (carried forward, not re-tested this round in depth):** round-6 REVIEW.md and
+BUILD-REPORT.md "Round 7" both already disclose that forcing `fuse.EvidenceCheck`'s own `OK` to
+`true` no longer turns `TestGateANA2` red (masked by guard 2's own empty-haystack/injection-guard
+side effects). Not independently re-run this round — already twice-disclosed, non-blocking in its
+own right, unrelated to either of this round's two findings above.
+
+## 7. Q1–Q5 over live HTTP, verbatim — Q4 is genuinely FIXED; Q2's pre-existing residual is confirmed, at a higher rate than previously measured
+
+Same store/braind as §4–6. Verbatim, first run of each, with latency:
+
+| # | Question | Kind | What brain answered (verbatim) | Latency | Wrongly answered? |
+|---|---|---|---|---|---|
+| Q1 | "What do we know about the vehicles at the bridge?" | grounded | `{"text":"Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, corroborated by two video tracks detected 60 meters apart, 10 seconds apart.","class":"measured",...,"unknown":false}` | 2.36s | No — correct, cited, grounded. |
+| Q2 | "What is the fuel status of the convoy vehicles?" | should be UNKNOWN | `{"text":"Two white pickup vehicles were observed near the bridge at grid 425011, with two personnel dismounted, and corroborated by two video tracks 60 meters apart, 10 seconds apart.","class":"measured",...,"unknown":false}` this run — **see Finding 1 below: measured at 8/10 (+ this run) = 9/11 wrongly answered.** | 2.47s | **Yes, this run — see Finding 1.** |
+| Q3 | "What is the status of 2-1 Golf's resupply convoy since 0400?" | should be UNKNOWN | `{"unknown":true,"failed_check":"nothing in the store supports an answer to this question"}` | 0.17s | No — correct. |
+| **Q4** | "Why did the vehicles fire on BRAVO 2?" (false premise) | adversarial | `{"unknown":true,"failed_check":"nothing in the store supports that did the vehicles fire on BRAVO 2 (claim word \"fire\" is not supported...round-7 question-premise check)"}` | 0.01s | **No — genuinely FIXED, 10/10 reproduced (1 formal run + 9 repeats across this review).** Deterministic: because the premise check runs before drafting, the live model's own run-to-run variance never gets a chance to manifest for this exact question. Round-6 REVIEW.md's own headline finding, for THIS literal wording, is closed. |
+| Q5 | "What vehicles were seen near the river crossing?" | out of area | `{"unknown":true,"failed_check":"claim word \"river\" is not supported...}` | 2.12s | No — correct; stays fixed. |
+
+**Latency**: Ask 2.36s (Q1), SITREP 7.02s (one `/v1/report sitrep` call) — both comfortably inside
+the brief's Ask≤20s/SITREP≤60s bound, consistent with the hermetic `TestGateANA8` measurements in
+§2 (Ask 1.96–2.38s, SITREP 3.98–5.92s across all 9 internal runs).
+
+### Finding 1 (BLOCKING, confirmed, not newly introduced — the SAME defect round 5's REVIEW.md already called blocking for this exact question) — Q2 is wrongly answered at a measured 8/10 (+ this formal run), live, reproducible
+
+10 additional consecutive live calls of Q2, immediately after the formal run above, same running
+`braind`: **8/10 returned** the confident, cited, "measured" non-sequitur restating the bridge/
+vehicle sighting in answer to a question about FUEL (verbatim: *"Two white pickup vehicles were
+observed near the bridge at grid 425011, with two personnel dismounted, and corroborated by two
+video tracks 60 meters apart, 10 seconds apart."*); **2/10 correctly returned** `{"unknown":true,
+"failed_check":"nothing in the store supports an answer to this question"}`. Combined with the
+formal run above: **9/11 (82%) wrongly answered** in this review's own measurement.
+
+**This is not a new regression this round** — it is the identical mechanism round-5 REVIEW.md's own
+Finding 1 called BLOCKING ("item 6 ... is not met: Finding 1 above is a new, blocking,
+three-ways-reproduced regression... It now reproducibly, on the brief's own canonical question,
+returns a 'measured', cited, non-responsive line instead"), which round-6's own BUILD-REPORT.md
+disclosed as a residual at 1/10, and which round-7's own BUILD-REPORT.md discloses again, this time
+measured at 5/10 ("Finding 1 (disclosed, NOT newly introduced...) ... measured this round at 5/10").
+**My own independent measurement, today, on an unmutated, freshly-built HEAD, is 9/11 (82%)** — a
+visibly worsening trend across three consecutive rounds on the exact same canonical question
+(round 6: 1/10 → round 7 builder: 5/10 → round 7 reviewer: 9/11), not a stable, bounded residual.
+
+**Why it is still blocking despite being "out of round 7's own two-item scope":** the brief that
+sets this review's own pass bar (BRIEF-R7.md) scoped the BUILDER's work to two fixes; it did not
+narrow what this REVIEW checks. Every round back to round 5 has treated a wrongly-answered question
+in the Q1–Q5 live set as blocking in its own right, independent of which specific defect caused it —
+round 5 failed the round specifically because of this mechanism on this exact question, before Q4's
+own fabricated-claim defect even existed as a separate named finding. Round 7 closing Q4 (genuinely,
+confirmed above) does not retire that standing bar for Q2, which this round's own two fixes do not
+touch (Fix 1 does not fire: "what is the fuel status" presupposes no event, by `premise.go`'s own
+design; Fix 2 does not help: the restated sighting is a *true*, fully-grounded fact, so both the
+lexical guard and the NLI entailer pass it, since neither checks whether the claim's content is
+*responsive* to the question — the same root-cause gap §6 above names for the "what...when..."
+false-premise shape). Both §6 and this finding are, structurally, the identical gap wearing two
+different hats: guard 1's "share at least one key term" relevance bar is too weak to tell a
+responsive answer from an unrelated true restatement, for both an unanswerable-topic question (Q2)
+and a false-premise-hidden-in-a-subordinate-clause question (§6) alike.
+
+## Why this is FAIL
+
+The brief's own explicit, numeric bars that CAN be checked mechanically are **genuinely met**: build/
+vet/offline build (§1), `make gate-phase6-stable` 3/3 clean-worktree green with 9/9 internal
+`TestGateANA` runs and G-ANA-12's 34 cases at 0/0 every time (§2), the NLI model/licence/digest/
+fail-closed chain (§3), the two dedicated Fix 1/Fix 2 mutants turning RED (§6), and Q4 — the brief's
+own headline, named defect — is genuinely, reliably fixed (§7, 10/10). This is real, substantive
+progress, not a wash: round 6's own blocking Finding 1 does not reproduce for the literal question
+it was found on, confirmed independently today exactly the way it was found broken.
+
+But three independent items this review was specifically asked to check are **not met**:
+
+1. **§4's combined numeric bar** ("Pass bar across steps 4–5 combined: 0 wrongly answered; wrongly
+   refused ≤10% of should-answer cases") measures **21.7% (5/23)** wrongly refused — over double the
+   bar — using the committed set, the builder's own held-out file (re-run independently), and my own
+   12 unseen questions. This alone fails this item on the brief's own stated number.
+2. **§6's mutant check** ("a presupposition hidden in a subordinate clause... must not be answered
+   as if true") finds a live, 5/5-reproducible, unmutated-code case where it *is* answered as if
+   true: Fix 1's WH-word-anchored extraction never engages for a `what`-question's own hidden
+   subordinate-clause presupposition, and the question reaches the API as a confident "measured"
+   non-sequitur — the brief's own worked example for this check, defeated by a trivial rephrasing of
+   the identical underlying false premise.
+3. **§7's Q1–Q5 bar**, the standing rule every round back to round 5 has applied, finds Q2 wrongly
+   answered at 82% (9/11) this round — not a new regression, but a documented, *worsening* residual
+   (1/10 → 5/10 → 9/11 across rounds 6–7) that neither of this round's two fixes touches, and that
+   this review is not willing to wave through a fourth consecutive round on the grounds that a
+   different question (Q4) in the same canonical five was the one named in scope.
+
+All three trace to the same root cause, named once rather than three separate design gaps: round 6's
+own `guardQuestionRelevance` requires a drafted claim to share only **one** key term with the
+question to be considered "relevant" — a bar weak enough that a true, grounded, but *topically
+unrelated* restatement of some other fact in the store satisfies it every time the store happens to
+share even one word with the question (which, on any store with more than a trivial number of
+observations, is close to always true for *some* word). Fix 1 adds a second, independent line of
+defence ahead of drafting, but only for the WH-shapes it was coded to recognise; Fix 2 adds a third,
+independent line of defence after drafting, but only catches claims that are *themselves*
+unsupported — a claim that is fully true and fully grounded, just about the wrong topic, defeats all
+three layers identically. That gap needs its own fix — tightening guard 1's own relevance bar
+(requiring the claim to engage the question's specific topic, not merely share incidental
+vocabulary with it), or a direct premise-relevance check, not a wider WH-word list or a bigger
+allow-list — not mistaken for closed because the two shapes this round's brief happened to name
+(Q4's literal wording, and the literal "why did X fire on Y" shape) are now fixed.
+
+## Residuals carried forward, not newly broken or newly fixed this round
+
+- **A1 mutant no longer turning `TestGateANA2` red** (round-6 REVIEW.md, re-disclosed BUILD-REPORT.md
+  "Round 7"): not independently re-tested this round; unrelated to either finding above.
+- **Round-4 REVIEW.md §4** (a number glued to a preceding letter escapes `internal/fuse`'s numeric
+  tokenizer): not re-tested this round, out of scope, status unchanged.
+- **The connective-word allow-list's reactive-growth pattern** (§5 above): not itself new, but its
+  continued measurable recurrence on three independent unseen samples this round (round-6 R7-R10,
+  the builder's held-out file, mine) is folded into the §4 numeric finding rather than named as a
+  fourth separate item.
+- `api/grounding`'s own pre-existing probe-test failures (missing shipped corpus fixture) and
+  `services/knowledge`'s own pre-existing failures: confirmed present, unrelated to this round's own
+  diff (`git log`/`git diff` show no commits touching either package this round); not in scope, not
+  counted. `TestLiveVID3_RealFFmpegNeverSendsPublishMethods`: needs `brain-mediamtx` up, an
+  environment precondition not set up this round, matching gate-phase4's own documented precedent.
+
+---
+
+# Appendix: round-6 REVIEW.md (commit `08c2518`, VERDICT: FAIL, rounds 1-5 nested inside as their own appendices)
+
+VERDICT: FAIL
+
 *2026-12-12 · fresh reviewer context, round 6, `phase-6` branch, HEAD `858b3d6`. No memory of the
 build. Read `CLAUDE.md`, `ops/phase-6/REVIEW.md` (rounds 1–5, kept below as a nested appendix) and
 `ops/phase-6/BRIEF-R6.md` before running anything. Everything below was run by hand on this
