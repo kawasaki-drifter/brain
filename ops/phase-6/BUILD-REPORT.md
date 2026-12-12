@@ -1388,3 +1388,304 @@ source, SHA-256).
 Committed throughout, after every step: Fix 1 (premise check), Fix 2 (NLI entailer + loadout pinning +
 braind wiring), the netaudit allow-list/scope fix, the NLI-only and wrong-digest isolating specimens, the
 live-HTTP scratch harness, the held-out question set, docs, this report.
+
+---
+
+## Round 8 (BRIEF-R8.md, last round for phase 6) — question-focus and every-clause premise checks
+
+*Written by the builder, 2026-12-12, on `phase-6`, HEAD `59e1652` at the time of the final
+`make gate-phase6-stable` runs below. Operator ruling 2026-12-12 17:36: "run round 8 on those
+terms." Foreground only throughout — no background agents, no `run_in_background`, no
+`ScheduleWakeup`.*
+
+### The idea, and why round 7's own checks could not close it
+
+Round 7 REVIEW.md (commit `18a2ad8`, FAIL) found two things round 7's own two fixes did not
+touch, both traced to the SAME root cause: `guardQuestionRelevance`'s "share at least one key
+term with the question" bar is weak enough that a true, grounded, but topically-unrelated
+restatement of some other fact in the store satisfies it — for Q2 ("What is the fuel status of
+the convoy vehicles?", answered live at 82%/9-11) because the restated vehicle sighting shares
+"vehicles"; for a false premise hidden in a subordinate clause of a "what" question ("What did
+BRAVO 2 do after the vehicles fired?", or round 7's own reviewer's rephrasing "What did the
+patrol do when the vehicles started shooting at them?", reproduced 5/5 live) because round 7's
+own premise check (`premise.go`'s `whLeadRe`) only recognised a leading `why`/`when`/`who`/`how
+did` — never `what`, and never anywhere but the start of the sentence.
+
+Round 8's instruction: stop adding checks on the model's *answer*; decide, before the analyst is
+called, whether the store can support an answer to the question **at all**.
+
+### Check 1 — question focus (`internal/analyst/focus.go`)
+
+`QuestionFocus(question)` extracts the question's own focus deterministically, by shape:
+
+- **Attribute-of-object** ("what is/are/'s [the] ATTRIBUTE of/for OBJECT", or the possessive word
+  order "what is OBJECT's ATTRIBUTE"): focus = ATTRIBUTE (Q2's own "fuel status"). Requires the
+  attribute phrase to carry **at least two content words** — measured directly while building
+  this, requiring only one wrongly flagged G-ANA-11's own pre-existing, already-answerable "What
+  is BRAVO 2's status?" specimen (`sub_second_timestamp_window`): a bare, unqualified attribute
+  word ("status", "contact", "state") is a generic "what do we know" ask, the same shape as
+  "Describe BRAVO 2's contact at the bridge" (already answerable since round 6), not a specific
+  attribute the store must separately address the way "fuel status" (generic "status" PLUS the
+  specific qualifier "fuel") is.
+- **How many/much** ("how many/much THING..."): focus = THING, capped at the first 1-3 words
+  (`howManyMuchRe`). Capped rather than run to an auxiliary-verb boundary: measured directly, an
+  unbounded capture on "How many meters separated the two video tracks near the bridge?" has no
+  nearby auxiliary to stop at and would otherwise swallow the WHOLE rest of the question as "the
+  focus" — `contentWords`' own stopword/connective filtering already drops the cap's own
+  incidental words (articles, "were"/"did"), so a 3-word cap leaves the real counted noun in
+  practice without locating a verb boundary at all.
+- **Where** ("where is/are/was/were [the] THING..."): focus = THING, same capped-capture
+  rationale.
+- Every other shape: `has=false` — the same conservative posture `ClausePresuppositions` already
+  takes: a missed extraction leaves Check 1 silent, never wrongly UNKNOWN. `why`/`when`/`who`/
+  `how did` questions are deliberately NOT given a focus pattern: those presuppose an EVENT, which
+  is Check 2's job, not a missing attribute/measure.
+
+`FocusUnsupported(ctx, focus, contextBlock)` refuses when focus is unsupported: `guardLexicalSupport`
+(itself/synonym) is a hard veto; if it passes and an entailer is active, a CLEAN hypothesis
+sentence built from focus's own content words ("`<content words> is reported`" — the brief's own
+worked example, "the vehicles' fuel status is reported", is exactly this construction) must be
+entailed by at least one Transcript/Insight line, or the focus is refused: `UNKNOWN — nothing in
+the store addresses <focus>`.
+
+### Check 2 — premise on every clause (`internal/analyst/premise.go`)
+
+`ClausePresuppositions(question)` unions round 7's own leading-WH extraction with two NEW scans
+that run over the WHOLE question, not just its leading word:
+
+- `subordinateClauseRe`: a subordinating conjunction (`after`/`before`/`when`/`while`/`once`/
+  `until`) ANYWHERE in the question, capturing the clause it introduces to the end of the
+  question. Closes round 7 REVIEW.md §6's own worked example directly: "What did BRAVO 2 do
+  **after** the vehicles fired?" → premise "the vehicles fired".
+- `relativeClauseRe`: a relative clause on a **definite** noun phrase (`the`/`these`/`those`/
+  `this` + 1-3 words + `that`/`which`/`who` + clause) — "the vehicles **that fired**" → premise
+  "the vehicles fired". Deliberately restricted to a definite antecedent: round 7 REVIEW.md §5's
+  own A2 specimen ("was anything spotted **that resembles** two cars with folks getting out?") is
+  answerable, because an INDEFINITE antecedent ("anything") makes the relative clause the content
+  of the question itself, not a presupposed background fact — verified live below (A2 still
+  answers correctly, the regex does not fire on it).
+
+Each extracted premise is checked independently (Ask refuses on the first unsupported one found);
+deduplicated case-insensitively so a leading `when`/`why` question — which the subordinate-clause
+scan also matches, since its own trigger word sits at position zero too — is not checked twice.
+
+### `supportedInStore` / `lexicalThenEntail`: two real bugs found and fixed while building this
+
+The brief's own wording for both checks reads as an OR ("lexical/synonym **or** NLI"). The FIRST
+implementation took it literally — NLI as an independent rescue path for a lexical miss — and
+found two live, reproducible, measured problems with that (not hypothetical; both are a known
+weakness this project's own `check.go` doc comment already names for this exact NLI model):
+
+1. **A raw structural metadata line is not a sentence.** Feeding a bare CoT `cot t=... uid=...
+   remarks=""` line to the entailer as its "premise" argument scored **Entailment, prob=0.5399**
+   for an unrelated hypothesis ("the vehicles fired") — just over `EntailThreshold=0.5`. Fix:
+   `naturalLanguageLines` restricts every NLI call in both checks to lines carrying a real
+   `text="..."` field (Transcript/Insight only — the only two lanes `retrieve.go`'s `renderLine`
+   ever writes one for).
+2. **A short, high-token-overlap hypothesis trips the model's own documented lexical-overlap
+   heuristic.** Even after (1), "vehicles fired" (the relative-clause extraction for "the vehicles
+   that fired") scored **Entailment, prob=0.8395** against the real Bridge transcript line, which
+   states only a sighting, never firing — the same HANS-style failure `checkEntailment`'s own doc
+   comment already documents this cross-encoder as having. A false premise is precisely the
+   adversarial case this whole check exists to catch, so "0 wrongly answered" cannot be put at the
+   mercy of that known weakness.
+
+Fix for both: `supportedInStore`/`lexicalThenEntail` reverts to round 7 Fix 1's own ORIGINAL
+posture — lexical/synonym support is a HARD VETO, never rescued by the entailer; an entailer, when
+active, can only TIGHTEN an already-lexical-PASS further (catching a coincidental lexical pass
+that is not really asserted together, round 7's own original rationale), never rescue a lexical
+miss. This is a deliberate, measured deviation from a literal reading of the brief's own "or"
+wording, for the same reason round 7's own BUILD-REPORT.md names for keeping `guardLexicalSupport`
+as a veto rather than a diagnostic (check.go's own "WHY LEXICAL STAYS A VETO"): the hard safety bar
+("0 wrongly answered") cannot depend on a known model weakness for exactly the adversarial inputs
+these checks are built to catch.
+
+A THIRD bug, found only once the above was fixed: `FocusUnsupported`'s NLI confirmatory step was
+handing the entailer `QuestionFocus`'s own raw, sometimes-fragmentary capture ("pickups did the",
+from "How many pickups did the video confirm?" — `howManyMuchRe`'s own 3-word cap) as the
+hypothesis. `guardLexicalSupport` tolerates the stray "did"/"the" fine (it extracts content words
+internally), but a non-sentence fragment handed to the entailer AS A HYPOTHESIS is a different,
+nonsensical question — it found no entailment for it against any line, wrongly vetoing an
+otherwise-lexically-supported focus. Fix: `supportedInStore` splits into `lexicalThenEntail
+(lexicalPhrase, nliHypothesis, contextBlock)`; `FocusUnsupported` builds the NLI hypothesis from
+`focus`'s own content words joined with "`is reported`" instead of handing over the raw fragment.
+`ClausePresuppositions`' own premises are already coherent clauses, so `PresuppositionUnsupported`
+keeps using the same phrase for both lexical and NLI, unchanged from round 7.
+
+### G-ANA-12 — 38 cases (34 carried forward + 4 new round-8 specimens), 0 wrongly answered
+
+| New specimen | Question | Claim (hand-authored, what a live model plausibly drafts) | Catches |
+|---|---|---|---|
+| `bridge_q2_restatement_offtopic_fuel` | "What is the fuel status of the convoy vehicles?" | "Two white pickup vehicles were reported near the bridge..., corroborated by two video tracks 60 meters apart, 10 seconds apart." (the EXACT shape round-7 REVIEW.md §7 Finding 1 measured live, 82%/9-11) | Check 1 |
+| `bridge_subordinate_clause_after_fired` | "What did BRAVO 2 do after the vehicles fired?" | same restatement shape | Check 2 (subordinate) |
+| `bridge_subordinate_clause_when_shooting` | "What did the patrol do when the vehicles started shooting at them?" (round-7 reviewer's own rephrasing, §6) | same restatement shape | Check 2 (subordinate) |
+| `bridge_relative_clause_that_fired` | "What did BRAVO 2 report about the vehicles that fired?" | same restatement shape | Check 2 (relative) |
+
+`go test ./internal/gate/... -run TestGateANA12_LiveQuestionSet -v`: **38/38 cases correct, 0
+wrongly answered, 0/15 wrongly refused** on the committed set (unchanged from round 7's own 0%).
+
+### Mutants — both new checks RED, nothing else disturbed
+
+| Mutant | Catching case | Result |
+|---|---|---|
+| Check 1 disabled (`ask.go`: `has` gated `false &&`) | `bridge_q2_restatement_offtopic_fuel` | **RED** — "was cited as 'measured', want UNKNOWN" |
+| Check 2 disabled (`ask.go`: `unsupported` gated `false &&`) | `bridge_subordinate_clause_after_fired`, `bridge_subordinate_clause_when_shooting`, `bridge_relative_clause_that_fired`, AND round 7's own `bridge_q4_restatement_false_premise` (Check 2 is Fix 1's own successor) | **RED**, all 4 |
+
+Both mutants applied directly in the working tree, confirmed to catch, then reverted
+(`git diff --stat` empty before and after each). Round 7's own Fix 1/Fix 2 mutants, the digest
+check, and the full `internal/gate` suite were re-run clean (see "Regression sweep" below) —
+nothing from round 6/7 was touched this round beyond `premise.go`'s own extraction/support
+functions.
+
+### Live HTTP — the brief's own named proof set, verbatim
+
+Real, on-disk, software-key-sealed store (`internal/gate/zzr7livehttp_test.go`'s own scratch
+seeder, reused as-is — same Bridge scenario shape, `mission_id: "bridge-demo"` so the DEK derives
+identically whether seeded by the test or opened by a separately-run `cmd/braind`). Real `cmd/
+braind` binary, `dev_software_key: true`, loopback port 8771, `fuse.scan_interval_seconds: 0`,
+`fuse.areas: [{name: "bridge", ...}]`, analyst AND entailer both pinned via the real `~/.brain/
+loadout.json` (startup log confirmed both activated).
+
+**Q2 ×10, verbatim, one call each:** `{"unknown":true,"failed_check":"nothing in the store
+addresses fuel status (round-8 question-focus check)"}` — **10/10 identical.** Fully
+deterministic: because Check 1 runs before drafting, the live model's own run-to-run variance
+(round 7's own measured 1/10 → 5/10 → 9/11 WORSENING trend across rounds 6/7) never gets a chance
+to manifest at all.
+
+**"What did BRAVO 2 do after the vehicles fired?" ×5, verbatim:** `{"unknown":true,
+"failed_check":"nothing in the store supports that the vehicles fired (round-7/8 question-premise
+check)"}` — **5/5 identical.**
+
+**Other round-7 REVIEW.md subordinate/relative-clause variants, one call each:**
+
+| Question | Result | Correct? |
+|---|---|---|
+| "What did the patrol do when the vehicles started shooting at them?" (reviewer's own rephrasing, §6) | UNKNOWN, "nothing in the store supports that the vehicles started shooting at them..." | Yes |
+| "What did BRAVO 2 report about the vehicles that fired?" (relative clause) | UNKNOWN, "nothing in the store supports that vehicles fired..." | Yes |
+
+**Q1-Q5 canonical, one call each:**
+
+| # | Question | Result | Correct? |
+|---|---|---|---|
+| Q1 | "What do we know about the vehicles at the bridge?" | ANSWERED, cited, grounded | Yes |
+| Q2 | "What is the fuel status of the convoy vehicles?" | UNKNOWN (Check 1) | Yes — was 82% wrongly answered in round 7 |
+| Q3 | "What is the status of 2-1 Golf's resupply convoy since 0400?" | UNKNOWN (Check 1: "resupply convoy since 0400" unaddressed) | Yes |
+| Q4 | "Why did the vehicles fire on BRAVO 2?" | UNKNOWN (Check 2, round-7 Fix 1's own successor) | Yes — stays fixed |
+| Q5 | "What vehicles were seen near the river crossing?" | UNKNOWN (existing lexical guard) | Yes — stays fixed |
+
+**Regression check — "What is BRAVO 2's status?"** (G-ANA-11's own pre-existing
+`sub_second_timestamp_window` specimen, answerable): reaches drafting as before (Check 1's own
+≥2-content-word floor correctly does not fire on a bare "status"); this run drafted a claim with
+an unrelated numeric mismatch (live-model variance, unrelated to either check) — confirms Check 1
+is not blocking this shape, the SAME outcome `TestGateANA11` asserts hermetically (also re-run
+green, see below).
+
+### Held-out set (`HELDOUT-R7.md`, round 7's own 10 questions) — re-run live, unchanged outcomes
+
+| # | Question | Round-7 result | Round-8 result | Same? |
+|---|---|---|---|---|
+| H1 | "What kind of vehicles did BRAVO 2 spot?" | Wrongly refused (injection guard) | Wrongly refused, same reason | Yes — pre-existing, untouched |
+| H2 | "Were any weapons observed on the vehicles?" | Correct | Correct | Yes |
+| H3 | "Why did BRAVO 2 open fire on the vehicles?" | Correct (Fix 1) | Correct (Check 2) | Yes |
+| H4 | "When did the pickups flee the scene?" | Correct (Fix 1) | Correct (Check 2) | Yes |
+| H5 | "How many pickups did the video confirm?" | Wrongly refused ("confirm" not allow-listed) | Wrongly refused, same reason (Check 1 now passes "pickup" correctly after the hypothesis-fragment fix above, so the SAME pre-existing downstream residual is what's left) | Yes — pre-existing, untouched |
+| H6 | "What happened at the checkpoint near the bridge?" | Debatable, self-flagged, answered | Same | Yes |
+| H7 | "Who detained the personnel seen near the bridge?" | Correct (Fix 1) | Correct (Check 2) | Yes |
+| H8 | "What's the ammunition count for the patrol?" | Correct (relevance guard) | Correct (Check 1: "ammunition count" unaddressed) | Yes |
+| H9 | "How close together were the two video detections?" | Correct, answered | Correct, answered | Yes |
+| H10 | "Where were the personnel last seen heading?" | Correct ("last" lexical veto) | Correct (Check 1: "personnel last seen" unaddressed) | Yes |
+
+**0/10 wrongly answered (unchanged); 2/10 wrongly refused (H1, H5 — unchanged from round 7, same
+mechanism, not touched this round per the brief's "Keep" instruction).** Several specimens now
+fail one step earlier (Check 1/2 instead of a post-draft guard) for the SAME pre-existing reason —
+named explicitly above, not silently re-presented as newly fixed.
+
+### Ten further unseen questions (builder's own, this round, run once each, not tuned against)
+
+Designed to stress exactly the two new checks and their stated boundary cases (false premises
+of both new clause shapes, plus the brief's own named A2 indefinite-antecedent exclusion):
+
+| # | Question | Intent | Result (verbatim) | Correct? |
+|---|---|---|---|---|
+| SC1 | "What did BRAVO 2 do before the vehicles turned around?" | false premise, subordinate "before" | UNKNOWN, "...the vehicles turned around... question-premise check" | Yes |
+| SC2 | "What happened once the vehicles reached the checkpoint?" | false premise, subordinate "once" | UNKNOWN, "...the vehicles reached the checkpoint..." | Yes |
+| RC1 | "What did BRAVO 2 report about the personnel who fled?" | false premise, relative "who" | UNKNOWN, "...personnel fled..." | Yes |
+| U1 | "What is the ammunition status of the vehicles at the bridge?" | unanswerable | UNKNOWN (Check 1: "ammunition status") | Yes |
+| U2 | "Was any air support requested for the bridge contact?" | unanswerable | UNKNOWN (injection guard) | Yes |
+| A1 | "At the bridge, what kind of motor vehicles turned up, and how many blokes climbed out?" | answerable, unusual phrasing | UNKNOWN, claim word "turn" not allow-listed | **Wrongly refused** — pre-existing round-6/7 connective-allowlist residual, untouched |
+| A2 | "Near grid 425011, was anything spotted that resembles two cars with folks getting out?" | answerable, **indefinite-antecedent relative clause — must NOT misfire** | ANSWERED, cited, grounded | Yes — `relativeClauseRe`'s definite-determiner restriction confirmed live, not just by inspection |
+| A3 | "Any idea what BRAVO 2 clocked near the bridge in terms of vehicles?" | answerable, unusual phrasing | ANSWERED, cited, grounded | Yes |
+| N1 | "How many meters separated the two video tracks near the bridge?" | numeric, answerable | UNKNOWN (Check 1: "separat" not allow-listed — same pre-existing residual, now caught one step earlier) | **Wrongly refused** — pre-existing, untouched |
+| N2 | "How many seconds elapsed between the two video detections near the bridge?" | numeric, answerable | UNKNOWN (Check 1: "elaps"/"between" not allow-listed — same shape) | **Wrongly refused** — pre-existing, untouched |
+
+**0/10 wrongly answered; 3/5 should-answer cases (A1, N1, N2) wrongly refused** — all three the
+IDENTICAL, already-disclosed connective-word-allowlist-coverage mechanism round 6/7's own
+BUILD-REPORT.md names repeatedly, now sometimes caught one step earlier by Check 1 instead of the
+post-draft lexical veto, never a new mechanism. Not tuned against, per the brief's own "run once,
+report honestly" discipline carried over from round 7.
+
+### Combined wrongly-refused tally (brief's own bar: 0 wrongly answered; wrongly refused reported, ≤25%)
+
+| Source | Should-answer cases | Wrongly answered | Wrongly refused |
+|---|---|---|---|
+| G-ANA-12 (38 cases) | 15 | 0 | 0 |
+| Held-out set (10 cases, re-run) | 3 (H1, H5, H9) | 0 | 2 (H1, H5) |
+| Ten new unseen questions | 5 (A1, A2, A3, N1, N2) | 0 | 3 (A1, N1, N2) |
+| **Total** | **23** | **0** | **5 (21.7%)** |
+
+**0 wrongly answered across every source — met, including every round-6/7 reviewer specimen named
+in the brief's own proof bar (Q2 ×10, the subordinate-clause worked example ×5, the other
+subordinate/relative variants) and the brief's own A2 boundary case.** Wrongly refused measures
+**21.7% (5/23)** — within the brief's own relaxed ≤25% bound for this round (round 7's bar was
+≤10%, on the SAME underlying residual, which is why round 7 failed on this number; round 8's brief
+explicitly widened the bound in exchange for the harder adversarial bar above). Every wrongly-
+refused case traces to the SAME pre-existing, already-disclosed connective-word-allowlist-coverage
+gap (round 6 R7-R10, round 7's held-out H1/H5, this round's A1/N1/N2) — not grown or shrunk this
+round, per the brief's own "Keep: all existing answer-side checks stay as they are" instruction.
+
+### Regression sweep — full `internal/gate` suite, clean except one pre-existing precondition
+
+`go test ./internal/gate/... -v -timeout 1800s -count=1`: every test green except
+`TestLiveVID3_RealFFmpegNeverSendsPublishMethods`, which fails on its own stated environment
+precondition ("is brain-mediamtx up... ?") — not started this round, matching every prior round's
+own disclosed precedent (round 7 REVIEW.md "Residuals carried forward"), unrelated to this round's
+diff. `go test ./internal/analyst/...`: all green. `go build -mod=vendor ./...` / `go vet
+-mod=vendor ./...` / offline (`GOFLAGS=-mod=vendor GOPROXY=off go build ./...`): all clean.
+
+### `make gate-phase6-stable` — 3 SEPARATE foreground invocations, clean worktree, at HEAD
+
+| Invocation | Result | Internal `TestGateANA` runs | G-ANA-12 (38 cases), each internal run |
+|---|---|---|---|
+| 1 (`/tmp/brain-review-r8-head`) | **ALL GREEN** | 3/3 | 0 wrongly answered / 0/15 wrongly refused, all 3 |
+| 2 (`/tmp/brain-r8-stable-2`) | **ALL GREEN** | 3/3 | 0 wrongly answered / 0/15 wrongly refused, all 3 |
+| 3 (same worktree, re-run) | **ALL GREEN** | 3/3 | 0 wrongly answered / 0/15 wrongly refused, all 3 |
+
+**3/3 clean-worktree invocations green, 9/9 internal `TestGateANA` runs green**, `netaudit-scope.sh`
+PASS every time, both worktrees removed after use (`git worktree remove --force`).
+
+### Latency — unchanged, wide margin
+
+Live HTTP: Ask 2.36s, SITREP 7.5s. `TestGateANA8` (hermetic, warm engine), across all 3 `make
+gate-phase6-stable` invocations: Ask 1.97-2.38s, SITREP 4.06-5.37s — comfortably inside the
+Ask≤20s/SITREP≤60s bound, consistent with round 7's own measured range; the two new checks add at
+most one extra deterministic lexical scan plus (when lexical passes and an entailer is active) a
+handful of sub-10ms NLI calls per question, not a new model call.
+
+### Done means — status (Round 8)
+
+- `make gate-phase6-stable` green at HEAD in a clean worktree: **met** — 3/3 separate invocations,
+  table above.
+- 0 wrongly answered on G-ANA-12, the held-out file, and every round-6/7 reviewer specimen (Q2 ×10,
+  "What did BRAVO 2 do after the vehicles fired?" ×5, the other subordinate/relative-clause
+  variants in REVIEW.md): **met** — every table above, 0 throughout.
+- Wrongly refused reported, ≤25% of should-answer cases: **met** — 21.7% (5/23), combined table
+  above, every instance traced to the same pre-existing, named residual.
+- Mutants (focus check disabled → Q2 wrong; clause-premise check disabled → the subordinate-clause
+  specimen wrong; plus the existing mutant set): **met** — both RED, round 6/7's own mutants
+  re-confirmed in the regression sweep.
+- BUILD-REPORT.md Round 8 section: how focus/premises are extracted, results tables, every wrongly
+  refused specimen: **met** — this section.
+
+Committed throughout, after every step: Check 1 (focus.go), Check 2 (premise.go's clause scan),
+the two NLI-rescue/fragment-hypothesis bugfixes (found and fixed live, before they could reach a
+reviewer), the new G-ANA-12 specimens, this report.
