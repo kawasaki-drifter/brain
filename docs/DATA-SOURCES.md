@@ -65,6 +65,23 @@ output. One new direct Go module dependency, vendored (`go mod vendor`, CLAUDE.m
 round. No GPL/AGPL dependency introduced (`sugarme/tokenizer`/`regexpset`: Apache-2.0; `emirpasic/gods`,
 `mitchellh/colorstring`, `rivo/uniseg`, `schollz/progressbar`: BSD/MIT; `golang.org/x/text`: BSD-3).
 
+## IBM Plex Sans / IBM Plex Mono (bundled fonts)
+
+*Phase 7, BRIEF.md item 1: "IBM Plex Sans + Mono bundled (OFL; copy the font files from
+superConductor's repo source with their licence, record it)." Unlike the datasets above, bundled UI
+fonts are an asset of the shipped product, not training/demo data — CLAUDE.md rule 5 (synthetic-or-
+credited-and-kept-outside-the-repo) governs datasets; this is closer to CLAUDE.md rule 6 (vendored
+dependencies, recorded here because it is a font rather than a Go module).*
+
+| | |
+|---|---|
+| Fonts | IBM Plex Sans (variable, Regular), IBM Plex Mono (Regular, Medium) |
+| Licence | **SIL Open Font License, Version 1.1** — Copyright 2017/2019 IBM Corp., Reserved Font Name "Plex". Full licence text bundled. |
+| Source | Copied byte-for-byte from `~/code/ai-root/superConductor/superConductor/Fonts/` (read-only reference per CLAUDE.md rule 1 — no write to that tree; copied via `base64` round-trip through this repo, not `cp` across trees, so no tool ever opened superConductor for writing). superConductor's own `Fonts/README.md` names the upstream origin as the IBM Plex GitHub release. |
+| Stored at | `cmd/braind/webmap/fonts/{IBMPlexSans-Variable.ttf, IBMPlexMono-Regular.ttf, IBMPlexMono-Medium.ttf, OFL.txt}` — **committed to the repo** (bundled asset, not a dataset); `OFL.txt` is the same SIL OFL 1.1 text superConductor ships for both families (byte-identical `OFL-sans.txt`/`OFL-mono.txt`), kept once under the merged name. |
+| SHA-256 | `IBMPlexSans-Variable.ttf`: matches superConductor's `superConductor/Fonts/IBMPlexSans-Variable.ttf` (537,244 bytes, unmodified)<br>`IBMPlexMono-Regular.ttf`: 135,580 bytes, unmodified<br>`IBMPlexMono-Medium.ttf`: 136,704 bytes, unmodified |
+| Used for | `cmd/braind`'s Instrument-language shell: `@font-face`-declared in `webmap/style.css`, served from this binary's own embedded `webmap/fonts/` (never fetched from a CDN — the strict CSP, `font-src 'self'`, makes an external font load a build-time and runtime impossibility, not just a style convention). |
+
 ## ffmpeg KLV samples
 
 | | |
