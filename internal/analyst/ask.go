@@ -27,6 +27,23 @@ func Ask(ctx context.Context, store *obs.Store, drafter Drafter, question string
 	if err != nil {
 		return AskResult{}, err
 	}
+	// Round-7 Fix 1: the question-premise check runs BEFORE the analyst is ever called — a
+	// question whose own presupposition (round-6 REVIEW.md Finding 1's Q4: "why did X fire on Y"
+	// presupposes "X fired on Y") has no support in what was just retrieved never reaches drafting
+	// at all, so there is no claim for a topic-abandoning restatement to hide behind (see
+	// premise.go's own doc comment for why round 6's own after-the-fact guards could not close
+	// this). Ask-only, same scoping rationale guardQuestionRelevance's own call site already
+	// states: Report's section prompts are fixed categorical templates, not a user's own question,
+	// so they have no premise of this kind to presuppose.
+	if premise, has := QuestionPresupposition(question); has {
+		if unsupported, reason := PresuppositionUnsupported(ctx, premise, retrieved.ContextBlock); unsupported {
+			return AskResult{
+				Lines:           []Line{unknownLine(reason)},
+				MatchedTerms:    retrieved.MatchedTerms,
+				ObservationsLen: len(retrieved.Observations), Truncated: retrieved.Truncated,
+			}, nil
+		}
+	}
 	drafts, err := drafter.Draft(ctx, question, retrieved.ContextBlock, now)
 	if err != nil {
 		// A model-side failure (a reply truncated mid-reasoning and left unparseable, an

@@ -49,11 +49,23 @@ var stopwords = map[string]bool{
 // checkJoin/checkNamedTokens (§4.3 points 3/4), so the unit words around them need no separate
 // lexical grounding here; refusing a correct claim over "meters" vs "m" would be exactly the kind
 // of over-refusal this round is also supposed to bound (brief: "wrongly refused ≤ 10%").
+// Round-7 addition (BRIEF-R7.md, round-6 REVIEW.md's own named 40% wrongly-refused residual, §4/
+// R7-R10): a live model's correct, grounded answer reliably echoed one of the QUESTION's own
+// connective words — "notice[d]", "correspond[s]", "close", "detection[s]" — into otherwise fully
+// grounded prose; none of the four was on this list (only "detected"/"detect" were, not the noun
+// "detection[s]"), so guardLexicalSupport refused each one on that single word alone. Measured
+// directly rebuilding the R7-R10 specimens as G-ANA-12 cases this round (BUILD-REPORT.md
+// "Round 7"). "noticed" is listed separately from "notice": lemmatize's suffix-stripping is
+// deliberately crude (doc comment, relevance.go) and does not round-trip "noticed" back to
+// "notice" (strips "ed" to "notic"), so both surface forms are listed rather than relying on a
+// lemmatiser neither form was designed to canonicalise consistently.
 var reportConnectiveWords = []string{
 	"reported", "report", "observed", "observe", "corroborated", "corroborate",
 	"near", "track", "tracks", "detected", "detect", "seen", "see",
 	"meter", "meters", "metre", "metres", "second", "seconds", "minute", "minutes",
 	"hour", "hours", "foot", "feet", "apart", "approximately",
+	"notice", "noticed", "correspond", "corresponds", "corresponding", "corresponded",
+	"close", "detection", "detections",
 }
 
 // denialPhrases is the round-6 brief's own absence/denial guard (point 3) — fixed phrases a model

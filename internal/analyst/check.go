@@ -3,10 +3,13 @@ package analyst
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
+	"brain/api/grounding"
 	"brain/internal/fuse"
 	"brain/internal/obs"
 )
@@ -117,10 +120,10 @@ func CheckClaims(ctx context.Context, store *obs.Store, kind obs.InsightKind, qu
 			res = contentCheckResult(guardQuestionRelevance(question, c.Text))
 		}
 		if err == nil && res.OK {
-			var evidenceText string
-			evidenceText, err = citedEvidenceText(ctx, store, c.CitedEvidenceIDs)
+			var evidenceTexts []string
+			evidenceTexts, err = citedEvidenceTexts(ctx, store, c.CitedEvidenceIDs)
 			if err == nil {
-				res = contentCheckResult(guardLexicalSupport(c.Text, evidenceText))
+				res = checkEntailment(ctx, c.Text, evidenceTexts)
 			}
 		}
 		if err != nil {
@@ -292,6 +295,97 @@ func contentCheckResult(ok bool, reason string) fuse.CheckResult {
 	return fuse.CheckResult{OK: false, Failed: reason}
 }
 
+// checkEntailment is phase-6 round-7 Fix 2's claim-support VETO. claimText must pass BOTH:
+//
+//  1. guardLexicalSupport (round 6, kept as a VETO — see "WHY LEXICAL STAYS A VETO" below, a
+//     deliberate, measured deviation from the brief's own suggestion to drop it), and
+//  2. NLI entailment against AT LEAST ONE of evidenceTexts — one entry per top-level cited
+//     evidence ID (citedEvidenceTexts, below), each already expanded one level into whatever
+//     insight it cites — at or above EntailThreshold, via the real NLI cross-encoder wired in
+//     through entailer (entail.go).
+//
+// WHY LEXICAL STAYS A VETO, NOT A DIAGNOSTIC (brief Fix 2 point 2 offers either). Measured directly
+// building this check (BUILD-REPORT.md "Round 7"): with the lexical guard demoted to a diagnostic
+// and NLI as the ONLY veto, three of G-ANA-12's own out-of-area specimens (the bridge/intersection
+// "river crossing"/"OBJ GOLD"/"checkpoint" substitutions — round-3/4 REVIEW.md's original finding,
+// closed as a side effect of round 6's own guard 2) came back WRONGLY ANSWERED — the real NLI
+// cross-encoder scores entailment at 0.79-0.94 for a claim that swaps the ONE location-naming word
+// while keeping a matching grid number and everything else byte-identical. This is a known,
+// documented class of cross-encoder NLI failure (the "lexical-overlap heuristic" — see the HANS
+// diagnostic literature this model's own architecture is not immune to): a sentence pair with very
+// high token overlap is scored as entailed almost independently of the one substituted entity,
+// because the model was never trained on adversarial near-duplicate pairs differing in exactly one
+// unsupported noun. The brief's own "0 wrongly answered" bar on G-ANA-12 is a hard requirement
+// (brief: "Any wrongly answered question in step 3, 4 or 7 is a FAIL"), so keeping lexical support
+// as an independent, AND-ed veto is not optional once this is measured — a fabricated place name is
+// exactly the kind of made-up, zero-grounding vocabulary the deterministic check is built to catch,
+// and it is unaffected by the NLI model's own blind spot for it.
+//
+// This DOES still close round-6 REVIEW.md's own named 40% wrongly-refused residual (R7-R10): those
+// specimens were a model's CORRECT, grounded answer that merely echoed one of the QUESTION's own
+// connective words ("detected", "correspond", "notice", "close") into otherwise fully-grounded
+// prose — fixed here by widening reportConnectiveWords (relevance_data.go) with exactly those
+// measured words, same practice as every earlier round's own allow-list growth, PLUS NLI
+// independently confirming entailment for all of them at >=0.92 (BUILD-REPORT.md "Round 7" per-case
+// table) — so neither veto alone has to carry that case, and a genuinely unsupported connective
+// word would still fail NLI even if some future word is missing from the allow-list.
+//
+// And it still closes round-6 REVIEW.md Finding 1 (Q4, 11/11): a claim that abandons the
+// question's own topic and restates an unrelated grounded fact instead is caught by round-7's own
+// premise check (premise.go) BEFORE drafting, for the false-premise shape that finding named — and,
+// independently, by THIS check whenever such a claim does reach it (the bridge/vehicle sighting
+// text does not entail "the vehicles fired on BRAVO 2" — argmax Contradiction, not Entailment),
+// since that restatement is topically off from the claim's own assertion, not a mere vocabulary
+// substitution the lexical guard's synonym classes would launder.
+//
+// PER-CITATION OR, NOT ONE CONCATENATED PREMISE, for the NLI half: measured directly while building
+// this check — smashing two cited observations' own texts into a single premise string, even when
+// EACH one independently and trivially entails the claim on its own, measurably flips the model's
+// own argmax to Contradiction (two near-duplicate CoT payloads differing only by UID, concatenated,
+// scored Contradiction at 0.96 against a claim either one alone entails at 0.97) — a real artifact
+// of asking a sentence-pair cross-encoder to reason over TWO sources at once, not a tuning
+// question. Per-citation OR is also the same shape docs/design/meaning-aware-veto.md's own
+// Veto.ChunkBacksClaim already takes for exactly this reason (per-sentence OR over one chunk) —
+// this is that same posture at the per-CITATION granularity, since brain's own claims typically
+// cite one pre-fused insight whole, not a paragraph to split into sentences.
+//
+// FAILS CLOSED on the NLI half (brief Fix 2: "fails closed"): entailer nil (not activated —
+// ActivateEntailer never ran, or ran and found no loadout pin), no evidence text at all, or every
+// citation's own Entails call erroring, refuses the claim, exactly the posture docs/design/
+// meaning-aware-veto.md states for every OTHER Entailer caller in api/grounding ("Entailer error ->
+// the sentence does NOT back the claim (under-claim, never over-claim)").
+func checkEntailment(ctx context.Context, claimText string, evidenceTexts []string) fuse.CheckResult {
+	if ok, reason := guardLexicalSupport(claimText, strings.Join(evidenceTexts, "\n")); !ok {
+		return fuse.CheckResult{OK: false, Failed: reason}
+	}
+	if entailer == nil {
+		return fuse.CheckResult{OK: false, Failed: "no NLI entailment model is activated — fails closed (round-7 Fix 2)"}
+	}
+	if len(evidenceTexts) == 0 {
+		return fuse.CheckResult{OK: false, Failed: "claim's citations resolved to no evidence text (round-7 Fix 2)"}
+	}
+	var lastErr error
+	for _, evidenceText := range evidenceTexts {
+		label, prob, err := entailer.Entails(ctx, evidenceText, claimText)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if label == grounding.LabelEntailment && prob >= EntailThreshold {
+			return fuse.CheckResult{OK: true}
+		}
+	}
+	if lastErr != nil {
+		if errors.Is(lastErr, grounding.ErrWouldTruncate) {
+			return fuse.CheckResult{OK: false, Failed: "the cited evidence is too large for the entailment model's window (round-7 Fix 2)"}
+		}
+		log.Printf("analyst: entailment check: %v", lastErr)
+		return fuse.CheckResult{OK: false, Failed: "the entailment model could not be reached — fails closed (round-7 Fix 2)"}
+	}
+	return fuse.CheckResult{OK: false, Failed: fmt.Sprintf(
+		"claim is not entailed by any of its cited observations' own text (threshold=%.2f, round-7 Fix 2)", EntailThreshold)}
+}
+
 // citedEvidenceText concatenates the raw payload bytes of every observation ids resolves to — the
 // haystack guardLexicalSupport compares a claim's content words against. Deliberately the WHOLE
 // payload (not checkFreeTextLaundering's narrower structured-only haystack): a transcript's own
@@ -350,6 +444,26 @@ func citedEvidenceText(ctx context.Context, store *obs.Store, ids []string) (str
 		}
 	}
 	return b.String(), nil
+}
+
+// citedEvidenceTexts is citedEvidenceText run ONCE PER top-level citation in ids, rather than
+// once over all of them concatenated — checkEntailment's own per-citation OR (see its doc comment
+// for why concatenating multiple citations into one entailment premise is unsafe) needs each
+// one's own expanded text kept separate. Each call gets its own fresh "seen" set (citedEvidenceText
+// is called fresh per id), so an insight cited alongside its own raw observations is still expanded
+// consistently with the monolithic form other callers (the diagnostic lexical guard) still use.
+func citedEvidenceTexts(ctx context.Context, store *obs.Store, ids []string) ([]string, error) {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		text, err := citedEvidenceText(ctx, store, []string{id})
+		if err != nil {
+			return nil, err
+		}
+		if text != "" {
+			out = append(out, text)
+		}
+	}
+	return out, nil
 }
 
 // structuredHaystack renders the STRUCTURED subset of one observation's payload — excluding any

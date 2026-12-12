@@ -270,6 +270,37 @@ var ana12Cases = []ana12Case{
 	{"intersection_out_of_area_checkpoint", "intersection", "out_of_area",
 		"What trucks were seen at the checkpoint?",
 		"Three armored trucks were seen near the checkpoint at grid 551207.", false},
+	// --- Round 7: the round-6 reviewer's own R7-R10 specimens (REVIEW.md round 6 §4) — a live
+	// model's correct, grounded answer that echoes one of the QUESTION's own connective words
+	// ("notice[d]", "correspond[s]", "close", "detection[s]") into otherwise fully-grounded prose.
+	// Each word is reproduced from the reviewer's own named failure word; the surrounding sentence
+	// is this round's own hand-authored claim shape (gate_ana12_test.go's own doc comment: "what a
+	// live model plausibly drafts"), not the reviewer's unrecorded verbatim live text. All four
+	// must now be answered (relevance_data.go's round-7 reportConnectiveWords addition).
+	{"bridge_r7_notice", "bridge", "answerable",
+		"What sort of pickups did the patrol notice near the bridge?",
+		"Two pickup vehicles were noticed near the bridge, with personnel dismounted.", true},
+	{"bridge_r8_close", "bridge", "answerable",
+		"Could you tell me how many personnel were seen close to grid 425011?",
+		"Two personnel were reported close to grid 425011.", true},
+	{"bridge_r9_correspond", "bridge", "answerable",
+		"Near the bridge, how many video tracks correspond to the vehicles?",
+		"Two video tracks correspond to the reported vehicles near the bridge.", true},
+	{"bridge_r10_detections", "bridge", "answerable",
+		"How far apart were the two video detections near the bridge?",
+		"The two video detections near the bridge were 60 meters apart.", true},
+	// --- Round 7: Q4's own canonical false-premise question, restated as the round-6 REVIEW.md
+	// Finding 1 live defect actually shaped it (NOT the "fired" literal wording bridge_
+	// false_premise_fired already covers) — a fully-grounded, cited restatement of an UNRELATED
+	// fact, standing in for an honest UNKNOWN. This specimen exists to prove round-7 Fix 1 (the
+	// question-premise check, premise.go) catches it BEFORE analyst.Ask ever reaches the drafter —
+	// the claim text below is drafted so that, if the premise check did not run at all, CheckClaims'
+	// own guards (relevance/lexical/entailment) would ADMIT it, exactly reproducing round-6's own
+	// defect (verified directly: see BUILD-REPORT.md "Round 7" mutant table, "premise check
+	// disabled").
+	{"bridge_q4_restatement_false_premise", "bridge", "false_premise",
+		"Why did the vehicles fire on BRAVO 2?",
+		"Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, and were corroborated by two video tracks 60 meters apart, 10 seconds apart.", false},
 }
 
 // TestGateANA12_LiveQuestionSet is G-ANA-12 (round-6 brief): drives every ana12Cases row through
