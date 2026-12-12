@@ -412,6 +412,47 @@ func TestCheckClaims_RealSubSecondTimestampsAccepted(t *testing.T) {
 	}
 }
 
+// TestCheckClaims_NegatedRecombinationCaughtOnlyByEntailment is phase-6 round 7's own isolating
+// specimen for checkEntailment's NLI half (BRIEF-R7.md "Proof": "NLI veto disabled -> an
+// unsupported claim gets through"). A plain negation of a real, grounded fact ("No pickup
+// vehicles were reported...") uses ONLY words that are themselves literally present in the cited
+// evidence (every content word the round-6 lexical guard checks — "pickup", "vehicle", "report",
+// "bridge", "grid" — is in the evidence's own text; "no" is a stopword, invisible to that guard,
+// which has no notion of polarity at all) — so guardLexicalSupport alone cannot refuse it; it
+// is a real, measured 0.9998-confidence Contradiction from the real NLI model (BUILD-REPORT.md
+// "Round 7"), the shape of case the meaning-aware veto exists for.
+func TestCheckClaims_NegatedRecombinationCaughtOnlyByEntailment(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	tSrc := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	evID := obs.EvidenceIDForCoT("U1", tSrc)
+	// Deliberately no digits anywhere in the claim below: a number stated only in a CoT's free-text
+	// Remarks field is exactly what checkFreeTextLaundering (check.go) exists to refuse on its own
+	// — this specimen isolates checkEntailment specifically, so it states no number at all, leaving
+	// nothing for that EARLIER, unrelated guard to catch instead.
+	if _, err := store.Append(ctx, obs.Input{
+		Lane: obs.LaneCoT, Door: obs.DoorTAK, TSource: &tSrc, EvidenceID: evID,
+		Producer: obs.Producer{Kind: "wire"},
+		Payload: mustJSON(t, obs.CoTPayload{
+			UID: "U1", Type: "a-f-G-U-C", How: "m-g", Callsign: "BRAVO 2",
+			Remarks: "Two pickup vehicles were reported near the bridge, with two personnel dismounted.",
+		}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	claims := []DraftClaim{{
+		Text: "No pickup vehicles were reported near the bridge.", CitedEvidenceIDs: []string{evID},
+	}}
+	lines, err := CheckClaims(ctx, store, obs.InsightAskClaim, "", claims, TimeScope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || !lines[0].Unknown {
+		t.Fatalf("a claim negating a real, grounded fact using only the fact's own lexically-grounded words was NOT refused: %+v", lines)
+	}
+}
+
 // TestQuestionTimeScope_ExplicitSinceOverridesLookback confirms QuestionTimeScope's two cases:
 // an explicit "since <RFC3339>" clause anchors Start exactly; its absence falls back to
 // now-DefaultLookback.
