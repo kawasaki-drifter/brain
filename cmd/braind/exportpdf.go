@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"brain/internal/analyst"
@@ -170,14 +171,7 @@ func truncateDigest(d string) string {
 }
 
 func joinIDs(ids []string) string {
-	out := ""
-	for i, id := range ids {
-		if i > 0 {
-			out += ", "
-		}
-		out += id
-	}
-	return out
+	return strings.Join(ids, ", ")
 }
 
 // sanitizePDFText maps to the printable-ASCII range the standard PDF core fonts (Helvetica/

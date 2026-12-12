@@ -1,6 +1,6 @@
 GO ?= go
 
-.PHONY: build vet test gate-phase2 gate-phase3 gate-phase4 gate-phase5 patrol voicegen videogen testbed-up testbed-down video-testbed-up video-testbed-down
+.PHONY: build vet test gate-phase2 gate-phase3 gate-phase4 gate-phase5 patrol voicegen videogen testbed-up testbed-down video-testbed-up video-testbed-down mumble-testbed-up mumble-testbed-down demo demo-down gate-phase7
 
 build:
 	$(GO) build ./...
@@ -173,3 +173,18 @@ video-testbed-up:
 
 video-testbed-down:
 	./scripts/video-testbed-down.sh
+
+mumble-testbed-up:
+	./scripts/mumble-testbed-up.sh
+
+mumble-testbed-down:
+	./scripts/mumble-testbed-down.sh
+
+# make demo (phase-7 brief item 5): one command, foreground, brings up the testbed, braind, the
+# AU-AIR clip, the voice net and the CoT replay, and returns once the scenario's own data is in
+# the store — ops/DEMO.md is the 15-minute walkthrough script to run against it afterward.
+demo:
+	./scripts/demo-up.sh
+
+demo-down:
+	./scripts/demo-down.sh

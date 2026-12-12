@@ -43,6 +43,7 @@ func main() {
 	klvAddr := flag.String("klv-addr", "127.0.0.1:9999", "UDP address to send the KLV sidecar to (brain's door.Config.KLVListenAddr)")
 	clipFile := flag.String("clip", "testdata/video/clip.ts", "the rendered clip to publish")
 	posesJSON := flag.String("poses-json", "", "optional: a posesFile JSON (cmd/auairgen's own output) to send as KLV instead of the synthetic scenario's own poses")
+	klvRate := flag.Float64("klv-rate", 0, "cap KLV sends to this many packets/sec, looping the same pose list more slowly (0 = the clip's own native pose rate); phase-7 brief item 5's demo uses this to keep an indefinitely-looping clip's telemetry from, over several minutes, outnumbering and aging the analyst's sparse text evidence out of internal/analyst/retrieve.go's most-recent-N window — a harness-side pacing choice, not a retrieval change")
 	flag.Parse()
 
 	var poses []testharness.KLVPose
@@ -54,6 +55,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, "videopub: loading -poses-json:", err)
 			os.Exit(1)
 		}
+	}
+	if *klvRate > 0 {
+		fps = *klvRate
 	}
 
 	errCh := make(chan error, 2)

@@ -304,3 +304,83 @@ binary, confirmed working.
 
 Status: done, with the training-budget reduction above recorded as an open limit rather than
 hidden.
+
+## Step 6 — demo runbook (brief item 5)
+
+`ops/DEMO.md` + `make demo` (`scripts/demo-up.sh`, `scripts/demo-down.sh`): one command brings up
+the testbed, braind, the AU-AIR clip, the voice net and the CoT replay, foreground, from cold.
+
+**CoT arrives over mesh SA multicast, not the TLS streaming client.** The streaming client is
+off by default (`docs/00-PRODUCT.md` §7, 2026-12-10 ruling); multicast and Kafka are brain's real
+CoT sources. This means the demo needs no OpenTAKServer container and no TLS client certs —
+`cmd/replay -multicast-group 239.2.3.1 -multicast-port 6969` plays the bridge patrol scenario
+(`internal/testharness.GenerateEvents`, the same fixed scenario `cmd/voicegen`'s own script.json
+was built against — same callsigns, same grid) directly into braind's TAK door.
+
+**New harness tool: `cmd/voicepub`.** Plays `testdata/voice/script.json` into a real Mumble
+server, one `internal/testharness.MumbleSender` connection per speaker, paced against the
+script's own `nominal_time` field (which IS a real RFC3339 offset from `script.start`, not just
+"flavor" as the generator's doc comment warns for a different purpose — confirmed by reading the
+actual file). That package's own doc comment already names demo use: "test/demo only — never
+imported by cmd/braind or any package under internal/door" (the voice door itself can never
+transmit). Verified live against a real `brain-murmur` container (`ghcr.io/mumble-voip/
+mumble-server`, already present on this box from an earlier phase under that exact name): all 15
+calls join channel `Root` (Murmur's always-present default — no one-time channel provisioning
+needed) and transcribe correctly through a running `braind`.
+
+**New container script: `scripts/mumble-testbed-up.sh`/`-down.sh`**, reusing the already-running
+`brain-murmur` container by name rather than creating a second one on the same port.
+
+**A real interaction, found and recorded rather than patched over in retrieval code.** The
+AU-AIR clip loops forever once started; its native ~5 packet/s KLV telemetry, run continuously
+alongside the bridge CoT/voice scenario in the SAME store, measurably breaks `/v1/ask`: `internal/
+analyst/retrieve.go`'s `Retrieve` keeps the **300 most recent** observations
+(`DefaultRetrievalBound`) when a question's own terms don't narrow selection (Q1 — "the
+vehicles at the bridge" — matches no callsign/grid/roster term, so this is the path it takes).
+Video/KLV/detection observations are timestamped at today's real wall-clock time; the bridge
+scenario's CoT is timestamped on a fixed 2026-12-08 clock (voice/transcript timestamps ARE real
+wall-clock, from receipt time). Once the clip has been looping long enough that more than ~300
+video-lane observations have landed AFTER the voice net's own calls, the "most recent 300" window
+mechanically evicts the voice evidence entirely — confirmed empirically (`observations_considered:
+300, truncated: true` with the Bravo-2 contact evidence absent) and by reading `retrieve.go`
+itself (`"Keep the MOST RECENT MaxObservations"`), not inferred. This is a general property of
+mixing one continuous high-frequency sensor lane with one sparse text corpus under a recency-
+windowed retrieval policy — not specific to this demo, and not something this phase's brief asks
+to redesign (phase 6's retrieval policy is already measured and gated). The demo-side mitigation:
+a new `cmd/videopub` flag, `-klv-rate` (default 0 = unchanged native rate, for every other
+caller), caps the demo's own telemetry to 1 packet/s, which buys several minutes of headroom
+instead of under one; `ops/DEMO.md` additionally tells the operator to ask the rehearsed
+questions within the first couple of minutes, with the mechanism explained rather than asserted.
+
+**Verified live, end to end** (`make demo` → ask within ~2 minutes):
+- Q1 ("What do we know about the vehicles at the bridge?"): first attempt in one live session
+  returned UNKNOWN on an unsupported-timestamp claim (phase 6's own documented drafting
+  variance, `ACCEPTED-WITH-LIMITS.md` — the SAME failure shape phase 6 already measured, not a
+  new one); asking again immediately returned the correct, cited, `measured` answer ("Bravo 2
+  reported two vehicles (wide pickups) near the bridge at grid 425011, with two personnel
+  dismounted." citing the real transcript evidence ID). `ops/DEMO.md` records the retry as
+  expected practice, not a workaround.
+- Q2 ("fuel status"): UNKNOWN, deterministically, both times asked — question-focus check
+  refuses before drafting, exactly as phase 6 measured.
+- Q4 ("why did the vehicles fire on BRAVO 2"): UNKNOWN, deterministically — question-premise
+  check refuses before drafting.
+- SITREP: `Situation` and `Enemy / Contacts` sections carry real cited `measured` lines about
+  the bridge contact; `Friendly Forces`, `Vehicles & Occupancy` and `Communications / Net
+  Status` are honestly UNKNOWN (the store has no such data) — a half-filled SITREP, exactly the
+  product's own stated design ("A half-filled SITREP is honest" — `docs/00-PRODUCT.md` §2).
+- `/v1/status` after bring-up: TAK multicast connected, Mumble/Root connected (4,087 protocol
+  events in, `audio_bytes_sent: 0` for the life of the process), Video/au-air connected with real
+  `frames_decoded`/`frames_detected` once the video publisher-before-braind ordering fix (below)
+  was in place.
+
+**A second race found and fixed while building this**: `internal/door/video.Door.runFFmpeg`
+pulls its RTSP stream exactly once at startup and never retries (confirmed by reading the
+source — there is no reconnect loop). `scripts/demo-up.sh` now starts the AU-AIR video loop
+*before* `braind`, with a measured-sufficient sleep, rather than the more natural-looking
+reverse order — recorded here because the wrong order fails silently (`video.connected: false`
+forever, no further log) rather than loudly.
+
+Status: done, with the retrieval/recency interaction above recorded as an open limit (not a
+defect introduced by this phase — a pre-existing phase-6 policy property this phase's live demo
+was the first thing to combine with a continuously-looping sensor feed) and a documented, tested
+mitigation and operating procedure.
