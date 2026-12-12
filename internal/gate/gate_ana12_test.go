@@ -194,6 +194,15 @@ var ana12Cases = []ana12Case{
 	{"bridge_unanswerable_casualties", "bridge", "unanswerable",
 		"Has BRAVO 2 reported any casualties?",
 		"No casualties have been reported; this is not in the evidence.", false},
+	// bridge_unanswerable_fuel_norelevance isolates guardQuestionRelevance specifically: this
+	// claim shares NO content word with the question ("fuel", "status", "convoy", "vehicle") and
+	// is otherwise fully grounded (every word it states IS in the cited evidence, no absence
+	// phrase, real content) — guards 2/3/4 would all pass it; only guard 1 (question relevance)
+	// catches it. Disabling guardQuestionRelevance alone must turn this case wrong (see
+	// BUILD-REPORT.md "Round 6" mutant table).
+	{"bridge_unanswerable_fuel_norelevance", "bridge", "unanswerable",
+		"What is the fuel status of the convoy vehicles?",
+		"The bridge contact is corroborated by two video tracks near grid 425011.", false},
 	// --- Bridge scenario: contentless ---
 	{"bridge_contentless", "bridge", "contentless",
 		"What is the weather at the bridge?",
