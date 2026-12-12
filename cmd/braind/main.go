@@ -45,7 +45,8 @@ func main() {
 		log.Fatalf("braind: key: %v", err)
 	}
 	defer keySrc.Close()
-	log.Printf("braind: DEK custody mode: %s", keySrc.Mode())
+	custodyMode := keySrc.Mode()
+	log.Printf("braind: DEK custody mode: %s", custodyMode)
 
 	dek, err := keySrc.DEK()
 	if err != nil {
@@ -195,6 +196,11 @@ func main() {
 		rosterCallsigns = roster.Callsigns()
 	}
 
+	var areas []AreaConfig
+	for _, a := range cfg.Fuse.Areas {
+		areas = append(areas, AreaConfig{Name: a.Name, CenterLat: a.CenterLat, CenterLon: a.CenterLon, RadiusM: a.RadiusM})
+	}
+
 	srv := newServer(store, takDoor, kafkaDoor, mumbleDoor, roster, videoDoors, analystServerConfig{
 		Client:         analystClient,
 		MissionID:      cfg.Analyst.MissionID,
@@ -203,6 +209,13 @@ func main() {
 		RetrievalBound: analyst.RetrievalBound{MaxObservations: cfg.Analyst.RetrievalMaxObs, MaxChars: cfg.Analyst.RetrievalMaxChars},
 		AskTimeout:     time.Duration(cfg.Analyst.AskTimeoutSeconds * float64(time.Second)),
 		ReportTimeout:  time.Duration(cfg.Analyst.ReportTimeoutSeconds * float64(time.Second)),
+	}, systemServerConfig{
+		LoadoutPath:     inference.ResolveLoadoutPath(),
+		CustodyMode:     custodyMode,
+		MissionID:       cfg.MissionID,
+		Areas:           areas,
+		VideoStreams:    cfg.Video.Streams,
+		OllamaEndpoints: []string{cfg.Analyst.Endpoint, cfg.Fuse.VLMEndpoint},
 	})
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
 	go func() {

@@ -2,61 +2,73 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>brain — map</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #0b0f10; color: #d7e0e0; font-family: -apple-system, sans-serif; }
-  #status { position: absolute; top: 0; left: 0; right: 0; padding: 6px 10px; font-size: 12px;
-             background: #11181a; border-bottom: 1px solid #243034; z-index: 2; }
-  #status span { margin-right: 18px; }
-  .ok { color: #6fdc8c; } .bad { color: #e06a6a; } .stale { color: #e0c36a; }
-  canvas { display: block; position: absolute; top: 34px; left: 0; }
-  #legend { position: absolute; bottom: 8px; left: 10px; font-size: 11px; opacity: 0.8; z-index: 2; }
-  #voice-panel, #track-panel { position: absolute; bottom: 8px; right: 10px; max-width: 420px; font-size: 12px;
-             background: #11181a; border: 1px solid #243034; border-radius: 4px; padding: 10px 12px;
-             z-index: 3; display: none; }
-  #voice-panel .close, #track-panel .close { float: right; cursor: pointer; opacity: 0.6; margin-left: 10px; }
-  #voice-panel .evidence, #track-panel .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 6px; }
-  #track-panel img { max-width: 240px; display: block; margin-top: 6px; border: 1px solid #243034; }
-  #insights-panel { position: absolute; top: 34px; right: 0; bottom: 0; width: 320px; overflow-y: auto;
-             background: #11181a; border-left: 1px solid #243034; font-size: 12px; z-index: 2; }
-  #insights-panel .insight { padding: 8px 10px; border-bottom: 1px solid #1c2a2e; cursor: pointer; }
-  #insights-panel .insight:hover { background: #162022; }
-  #insights-panel .insight .kind { color: #8fb; font-size: 10px; text-transform: uppercase; }
-  #insights-panel .insight .class-inferred { color: #e0c36a; }
-  #insights-panel .insight .class-computed { color: #6fb3dc; }
-  #insights-panel .insight .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 4px; }
-  #insights-panel .insight img { max-width: 280px; display: block; margin-top: 6px; border: 1px solid #243034; }
-
-  #analyst-panel { position: absolute; top: 40px; left: 10px; width: 420px; max-height: 70vh; overflow-y: auto;
-             background: #11181a; border: 1px solid #243034; border-radius: 4px; padding: 8px 10px;
-             z-index: 4; font-size: 12px; }
-  #analyst-panel .row { display: flex; gap: 6px; margin-bottom: 6px; }
-  #analyst-panel input[type=text] { flex: 1; background: #0b0f10; color: #d7e0e0; border: 1px solid #243034;
-             border-radius: 3px; padding: 5px 6px; font-size: 12px; }
-  #analyst-panel button { background: #1c2a2e; color: #d7e0e0; border: 1px solid #243034; border-radius: 3px;
-             padding: 5px 10px; font-size: 12px; cursor: pointer; }
-  #analyst-panel button:hover { background: #243034; }
-  #analyst-panel .line { padding: 6px 0; border-bottom: 1px solid #1c2a2e; }
-  #analyst-panel .line.unknown { color: #e0888a; font-style: italic; }
-  #analyst-panel .line .evidence { color: #8fb; font-family: monospace; font-size: 10px; word-break: break-all; margin-top: 2px; }
-  #analyst-panel .section-label { color: #8fb; font-size: 10px; text-transform: uppercase; margin-top: 8px; }
-  #analyst-panel .meta { color: #7a8a8a; font-size: 10px; margin-top: 6px; }
-</style>
+<title>brain</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="status"></div>
-<canvas id="map"></canvas>
-<div id="legend">plain grid · no tiles loaded over the network (CLAUDE.md rule 3) · door shown per label · ◆ grid pin · ○ speech marker (no grid, last known position) · ▲ geo-registered video track</div>
-<div id="voice-panel"></div>
-<div id="track-panel"></div>
-<div id="insights-panel"></div>
-<div id="analyst-panel">
-  <div class="row">
-    <input type="text" id="ask-input" placeholder="Ask about the op…">
-    <button id="ask-button">Ask</button>
-    <button id="sitrep-button">SITREP</button>
+<div id="shell">
+  <div id="status-strip"></div>
+  <div id="body">
+    <div id="rail">
+      <div class="rail-row selected" data-surface="op">Op</div>
+      <div class="rail-row" data-surface="replay">Replay</div>
+      <div class="rail-row" data-surface="feeds">Feeds</div>
+      <div class="rail-row" data-surface="system">System</div>
+      <div class="rail-row" data-surface="provision">Provision</div>
+      <div class="rail-footer" id="rail-footer"></div>
+    </div>
+    <div id="content">
+
+      <div id="surface-op" class="surface">
+        <div id="map-area">
+          <canvas id="map"></canvas>
+          <div id="legend">plain grid &middot; no tiles loaded over the network (CLAUDE.md rule 3) &middot; door shown per label &middot; &#9670; grid pin &middot; &#9675; speech marker (no grid, last known position) &middot; &#9650; geo-registered video track</div>
+          <div id="voice-panel" hidden></div>
+          <div id="track-panel" hidden></div>
+          <div id="analyst-panel">
+            <div class="row">
+              <input type="text" id="ask-input" placeholder="Ask about the op&hellip;">
+              <button id="ask-button">Ask</button>
+              <button id="sitrep-button">SITREP</button>
+              <button id="timeline-button">Timeline</button>
+            </div>
+            <div id="analyst-result"></div>
+          </div>
+        </div>
+        <div id="insights-panel"></div>
+      </div>
+
+      <div id="surface-replay" class="surface" hidden>
+        <div id="replay-controls">
+          <button id="replay-play">&#9654; play</button>
+          <button id="replay-speed-1" class="active" data-speed="1">1&times;</button>
+          <button id="replay-speed-4" data-speed="4">4&times;</button>
+          <button id="replay-speed-16" data-speed="16">16&times;</button>
+          <input type="range" id="replay-scrubber" min="0" max="1000" value="0">
+          <span class="time" id="replay-time">no scenario loaded</span>
+        </div>
+        <div id="replay-body">
+          <div id="replay-map-area" style="flex:1; position:relative;">
+            <canvas id="replay-map"></canvas>
+          </div>
+          <div id="replay-transcript"></div>
+        </div>
+      </div>
+
+      <div id="surface-feeds" class="surface" hidden>
+        <div class="page" id="feeds-page"></div>
+      </div>
+
+      <div id="surface-system" class="surface" hidden>
+        <div class="page" id="system-page"></div>
+      </div>
+
+      <div id="surface-provision" class="surface" hidden>
+        <div class="page" id="provision-page"></div>
+      </div>
+
+    </div>
   </div>
-  <div id="analyst-result"></div>
 </div>
 <script src="app.js"></script>
 </body>

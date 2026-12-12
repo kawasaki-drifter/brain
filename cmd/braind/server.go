@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"brain/core/artefact"
 	"brain/internal/analyst"
 	"brain/internal/door/kafka"
 	"brain/internal/door/mumble"
@@ -16,6 +17,7 @@ import (
 	"brain/internal/obs"
 	"brain/internal/report"
 	"brain/internal/voice"
+	"brain/services/inference"
 )
 
 //go:embed webmap/*
@@ -40,6 +42,31 @@ type analystServerConfig struct {
 	ReportTimeout time.Duration
 }
 
+// systemServerConfig is everything the System and Provision surfaces need beyond the store
+// (phase-7 brief item 1): where to read the signed loadout from (the magazine), the DEK custody
+// mode this process booted with (internal/sealkey.Source.Mode(), captured once at boot since the
+// key source itself is closed well before the HTTP server would ever see a request), the op-start
+// settings the operator set (mission id, fused areas, configured doors/streams) and the Ollama
+// endpoint(s) actually wired up so a live reachability probe asks the right address.
+type systemServerConfig struct {
+	LoadoutPath     string
+	CustodyMode     string
+	MissionID       string
+	Areas           []AreaConfig
+	VideoStreams    []VideoStreamConfig
+	OllamaEndpoints []string // deduplicated; "" entries skipped
+}
+
+// AreaConfig is a named area's shape for the Provision surface — the same three fields
+// cfg.Fuse.Areas already carries, named so server.go does not need to import the anonymous
+// struct type Config.Fuse.Areas is declared with.
+type AreaConfig struct {
+	Name      string  `json:"name"`
+	CenterLat float64 `json:"center_lat"`
+	CenterLon float64 `json:"center_lon"`
+	RadiusM   float64 `json:"radius_m"`
+}
+
 type server struct {
 	mux        *http.ServeMux
 	store      *obs.Store
@@ -50,10 +77,11 @@ type server struct {
 	videoDoors map[string]*video.Door
 	startedAt  time.Time // for statusVideo's fps_decoded/fps_detected, the door itself keeps no clock
 	analystCfg analystServerConfig
+	systemCfg  systemServerConfig
 }
 
-func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbleDoor *mumble.Door, roster *voice.Roster, videoDoors map[string]*video.Door, analystCfg analystServerConfig) http.Handler {
-	s := &server{mux: http.NewServeMux(), store: store, takDoor: takDoor, kafkaDoor: kafkaDoor, mumbleDoor: mumbleDoor, roster: roster, videoDoors: videoDoors, startedAt: time.Now(), analystCfg: analystCfg}
+func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbleDoor *mumble.Door, roster *voice.Roster, videoDoors map[string]*video.Door, analystCfg analystServerConfig, systemCfg systemServerConfig) http.Handler {
+	s := &server{mux: http.NewServeMux(), store: store, takDoor: takDoor, kafkaDoor: kafkaDoor, mumbleDoor: mumbleDoor, roster: roster, videoDoors: videoDoors, startedAt: time.Now(), analystCfg: analystCfg, systemCfg: systemCfg}
 	s.mux.HandleFunc("/v1/status", s.handleStatus)
 	s.mux.HandleFunc("/v1/tracks", s.handleTracks)
 	s.mux.HandleFunc("/v1/voice", s.handleVoice)
@@ -62,8 +90,28 @@ func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbl
 	s.mux.HandleFunc("/v1/insights", s.handleInsights)
 	s.mux.HandleFunc("/v1/ask", s.handleAsk)
 	s.mux.HandleFunc("/v1/report", s.handleReport)
+	s.mux.HandleFunc("/v1/magazine", s.handleMagazine)
+	s.mux.HandleFunc("/v1/provision", s.handleProvision)
 	s.mux.Handle("/", http.FileServer(http.FS(mustSub(webmapFS, "webmap"))))
-	return s.mux
+	return cspMiddleware(s.mux)
+}
+
+// cspMiddleware (phase-7 brief item 1, gate G-UI-2) sets a strict Content-Security-Policy on
+// every response this process serves: everything (script, style, font, image, connect) is
+// 'self' — this process's own loopback origin — or, for images, additionally `data:` for the
+// canvas map's own drawing (never a network image). There is no 'unsafe-inline' anywhere: the
+// page's CSS lives in style.css and its JS in app.js, and app.js itself never builds an
+// onclick="..." attribute from a string (addEventListener only) — so a strict script-src/
+// style-src with no inline exception is actually enforceable, not just declared. object-src and
+// frame-ancestors are 'none' because this page embeds nothing and is embedded by nothing.
+func cspMiddleware(next http.Handler) http.Handler {
+	const csp = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; " +
+		"img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
@@ -654,4 +702,113 @@ func writeReportTimeout(w http.ResponseWriter, kind report.Kind) {
 		}
 	}
 	json.NewEncoder(w).Encode(analyst.ReportResult{Kind: string(kind), Sections: resultSections})
+}
+
+// magazineEntry is one loadout/magazine row, shaped for the System surface (phase-7 brief item
+// 1: "every model with its source, licence, grade and pinned digest"). Fields are the loadout's
+// own words verbatim — never re-derived or guessed here.
+type magazineEntry struct {
+	Name       string `json:"name"`
+	OllamaTag  string `json:"ollama_tag"`
+	Capability string `json:"capability"`
+	Tier       string `json:"tier"`
+	Origin     string `json:"origin"`
+	License    string `json:"license"`
+	Digest     string `json:"digest"`
+	Grade      string `json:"grade,omitempty"`
+	Resident   bool   `json:"resident"`
+	Magazine   bool   `json:"magazine,omitempty"` // true = catalog alternative, not routable
+}
+
+type ollamaStatus struct {
+	Endpoint  string `json:"endpoint"`
+	Reachable bool   `json:"reachable"`
+}
+
+type magazineResponse struct {
+	LoadoutProvisioned bool            `json:"loadout_provisioned"`
+	LoadoutPath        string          `json:"loadout_path,omitempty"`
+	Entries            []magazineEntry `json:"entries"`
+	CustodyMode        string          `json:"custody_mode"`
+	Ollama             []ollamaStatus  `json:"ollama"`
+}
+
+// handleMagazine serves the System surface (phase-7 brief item 1): every entry in the signed
+// loadout with its origin/licence/grade/digest, the DEK custody mode this process booted with,
+// and a live reachability probe of brain's own Ollama (never superConductor's — CLAUDE.md rule
+// 2). An unprovisioned loadout is served honestly (loadout_provisioned=false, empty entries),
+// never a fabricated roster.
+func (s *server) handleMagazine(w http.ResponseWriter, r *http.Request) {
+	resp := magazineResponse{CustodyMode: s.systemCfg.CustodyMode}
+
+	if path := s.systemCfg.LoadoutPath; path != "" {
+		if raw, err := artefact.ReadWhole(path, artefact.ControlFileMax); err == nil {
+			var lo inference.Loadout
+			if json.Unmarshal(raw, &lo) == nil {
+				resp.LoadoutProvisioned = true
+				resp.LoadoutPath = path
+				for _, e := range lo.Entries {
+					resp.Entries = append(resp.Entries, magazineEntry{
+						Name: e.Name, OllamaTag: e.OllamaTag, Capability: e.Capability, Tier: e.Tier,
+						Origin: e.Origin, License: e.License, Digest: e.Digest, Grade: e.Grade,
+						Resident: e.Resident, Magazine: e.Magazine,
+					})
+				}
+			}
+		}
+	}
+
+	seen := map[string]bool{}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	for _, ep := range s.systemCfg.OllamaEndpoints {
+		if ep == "" || seen[ep] {
+			continue
+		}
+		seen[ep] = true
+		resp.Ollama = append(resp.Ollama, ollamaStatus{Endpoint: ep, Reachable: probeOllama(ctx, ep)})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+// probeOllama is a bare reachability check (brief item 1: "brain's Ollama status") — it asks for
+// the tags document the same way internal/analyst's own artefact-binding check does, but draws no
+// conclusion beyond "answered" / "did not answer"; it never substitutes for the digest pin that
+// gates serving (internal/analyst.verifyDigestAtEngine), which is unaffected by anything this
+// function returns.
+func probeOllama(ctx context.Context, endpoint string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/api/tags", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// provisionResponse is the Provision surface's whole content (phase-7 brief item 1): the
+// op-start settings the operator set — never editable from this loopback page today (they are
+// set once, in ~/.brain/config.json, before braind starts; this surface SHOWS them honestly
+// rather than offering a control that does not yet write anywhere).
+type provisionResponse struct {
+	MissionID    string              `json:"mission_id"`
+	Bindings     []voice.Binding     `json:"speaker_bindings"`
+	Areas        []AreaConfig        `json:"areas"`
+	VideoStreams []VideoStreamConfig `json:"video_streams"`
+}
+
+func (s *server) handleProvision(w http.ResponseWriter, r *http.Request) {
+	resp := provisionResponse{
+		MissionID: s.systemCfg.MissionID, Areas: s.systemCfg.Areas, VideoStreams: s.systemCfg.VideoStreams,
+	}
+	if s.roster != nil {
+		resp.Bindings = s.roster.Bindings
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
 }
