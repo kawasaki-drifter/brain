@@ -142,12 +142,14 @@ func main() {
 	if len(cfg.Video.Streams) > 0 {
 		detectORTLibPath, detectORTLibSHA256 := cfg.Video.DetectorORTLibPath, cfg.Video.DetectorORTLibSHA256
 		detectModelPath, detectModelSHA256 := cfg.Video.DetectorModelPath, cfg.Video.DetectorModelSHA256
+		detectLabelsPath := cfg.Video.DetectorLabelsPath
 		if loadoutPath := inference.ResolveLoadoutPath(); loadoutPath != "" {
 			if a, err := inference.LoadDetectArtifacts(loadoutPath); err != nil {
 				log.Fatalf("braind: video: loadout %q: %v", loadoutPath, err)
 			} else if a != nil {
 				detectORTLibPath, detectORTLibSHA256 = a.ORTLib.Path, a.ORTLib.SHA256
 				detectModelPath, detectModelSHA256 = a.Model.Path, a.Model.SHA256
+				detectLabelsPath = a.LabelsPath
 				log.Printf("braind: video: detector model pinned via loadout %q", loadoutPath)
 			}
 		}
@@ -158,7 +160,7 @@ func main() {
 		detectClient, err = detect.NewClient(cfg.Video.RFDETRBinPath,
 			detect.Pinned{Path: detectORTLibPath, SHA256: detectORTLibSHA256},
 			detect.Pinned{Path: detectModelPath, SHA256: detectModelSHA256},
-			"rfdetr-nano")
+			"rfdetr-nano", detectLabelsPath)
 		if err != nil {
 			log.Fatalf("braind: video: detector: %v", err)
 		}

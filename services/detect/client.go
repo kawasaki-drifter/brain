@@ -23,6 +23,7 @@ type Client struct {
 	mu                  sync.Mutex
 	ortLib, model       Pinned
 	modelName           string // the name reported on every DetectionPayload.ModelName
+	labelsPath          string // "" = cmd/rfdetr's own baseline COCO table
 	rfdetrBinForRespawn string // the helper binary path, kept so a self-healing respawn can re-exec it
 
 	cmd    *exec.Cmd
@@ -44,8 +45,15 @@ var ErrSpecialistTimeout = errors.New("detect: rfdetr helper did not reply withi
 // services/entail's bin, it is not itself content-pinned (CORE-IMPORT.md: brain's own cmd/*
 // binaries are verified the same way the rest of the build is, by `go build` from this repo's
 // source, not as a downloaded artifact).
-func NewClient(rfdetrBin string, ortLib, model Pinned, modelName string) (*Client, error) {
-	c := &Client{ortLib: ortLib, model: model, modelName: modelName}
+// labelsPath names a JSON class-index-to-name sidecar for a model whose classes are not
+// cmd/rfdetr's own baseline COCO table (phase-7 brief item 4: AU-AIR's own 8 classes after
+// fine-tuning) — "" keeps that baseline table, the pre-existing behavior every other caller of
+// NewClient gets unchanged. Not content-pinned the way ortLib/model are: it is a small sidecar
+// this build's own export script writes (never a third-party download), and G-DET-1's
+// digest-pin/fail-closed requirement is about the MODEL weights, not a label-name list a swap of
+// which could, at worst, mislabel a correct detection — never fabricate or suppress one.
+func NewClient(rfdetrBin string, ortLib, model Pinned, modelName string, labelsPath string) (*Client, error) {
+	c := &Client{ortLib: ortLib, model: model, modelName: modelName, labelsPath: labelsPath}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.spawnLocked(rfdetrBin); err != nil {
@@ -64,7 +72,11 @@ func (c *Client) spawnLocked(rfdetrBin string) error {
 			return fmt.Errorf("detect artifact %q: digest mismatch on (re)spawn (have %s, want %s)", a.Path, got, a.SHA256)
 		}
 	}
-	cmd := exec.Command(rfdetrBin, "--ort-lib", c.ortLib.Path, "--model", c.model.Path) // netaudit-allow: the one rfdetr spawn, local ONNX detector subprocess, digests verified just above
+	args := []string{"--ort-lib", c.ortLib.Path, "--model", c.model.Path}
+	if c.labelsPath != "" {
+		args = append(args, "--labels", c.labelsPath)
+	}
+	cmd := exec.Command(rfdetrBin, args...) // netaudit-allow: the one rfdetr spawn, local ONNX detector subprocess, digests verified just above
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err

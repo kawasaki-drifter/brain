@@ -53,6 +53,11 @@ type Config struct {
 		DetectorModelSHA256  string `json:"detector_model_sha256"`
 		DetectorORTLibPath   string `json:"detector_ort_lib_path"`
 		DetectorORTLibSHA256 string `json:"detector_ort_lib_sha256"`
+		// DetectorLabelsPath names a JSON class-index-to-name sidecar for a detector model whose
+		// classes are not cmd/rfdetr's own baseline COCO table (phase-7 brief item 4). "" keeps
+		// the baseline table. The loadout's own detect.labels_path overrides this, exactly as
+		// the loadout already overrides DetectorModelPath/SHA256 above.
+		DetectorLabelsPath string `json:"detector_labels_path,omitempty"`
 	} `json:"video"`
 
 	Fuse struct {

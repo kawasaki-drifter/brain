@@ -73,7 +73,7 @@ func TestClient_DetectSmoke(t *testing.T) {
 	ortLib, model := testArtifactPaths(t)
 	bin := buildRFDETRHelper(t)
 
-	c, err := NewClient(bin, Pinned{Path: ortLib, SHA256: sha256File(t, ortLib)}, Pinned{Path: model, SHA256: sha256File(t, model)}, "rfdetr-nano")
+	c, err := NewClient(bin, Pinned{Path: ortLib, SHA256: sha256File(t, ortLib)}, Pinned{Path: model, SHA256: sha256File(t, model)}, "rfdetr-nano", "")
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestClient_WrongDigestRefused(t *testing.T) {
 	ortLib, model := testArtifactPaths(t)
 	bin := buildRFDETRHelper(t)
 
-	_, err := NewClient(bin, Pinned{Path: ortLib, SHA256: sha256File(t, ortLib)}, Pinned{Path: model, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}, "rfdetr-nano")
+	_, err := NewClient(bin, Pinned{Path: ortLib, SHA256: sha256File(t, ortLib)}, Pinned{Path: model, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}, "rfdetr-nano", "")
 	if err == nil {
 		t.Fatal("expected a digest-mismatch error, got nil")
 	}

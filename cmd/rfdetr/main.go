@@ -40,14 +40,43 @@ var imageStd = [3]float32{0.229, 0.224, 0.225}
 // aerial patrol scene is named beyond "person"/"car"/"truck"/"bus"; every other index still
 // decodes (this package never drops a detection for lacking a friendly name), it just has no
 // entry here and is reported by its bare index — this slice is intentionally only as complete as
-// config.json, not re-derived or guessed.
+// config.json, not re-derived or guessed. This is the DEFAULT label table (the baseline,
+// COCO-pretrained model); a fine-tuned model (phase-7 brief item 4: AU-AIR's own 8 classes) pins
+// its own table alongside its weights via --labels, loaded by loadLabels below.
 var cocoLabels = map[int]string{
 	1: "person", 2: "bicycle", 3: "car", 4: "motorcycle", 6: "bus", 7: "train", 8: "truck",
 	9: "boat", 16: "bird", 17: "cat", 18: "dog", 19: "horse", 20: "sheep", 21: "cow",
 }
 
-func labelFor(classIdx int) string {
-	if name, ok := cocoLabels[classIdx]; ok {
+// loadLabels reads a JSON object (class index string -> name) from path, e.g.
+// {"1":"Human","2":"Car",...} — the shape scripts/rfdetr-finetune/export_labels.py writes
+// alongside a fine-tuned model's .onnx export. An empty path keeps cocoLabels (the baseline
+// model's own table) — never a silent behavior change for the deployment that does not pin one.
+func loadLabels(path string) (map[int]string, error) {
+	if path == "" {
+		return cocoLabels, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading labels file %q: %w", path, err)
+	}
+	var byString map[string]string
+	if err := json.Unmarshal(raw, &byString); err != nil {
+		return nil, fmt.Errorf("labels file %q is not a JSON object of class-index to name: %w", path, err)
+	}
+	out := make(map[int]string, len(byString))
+	for k, v := range byString {
+		var idx int
+		if _, err := fmt.Sscanf(k, "%d", &idx); err != nil {
+			return nil, fmt.Errorf("labels file %q: key %q is not an integer class index: %w", path, k, err)
+		}
+		out[idx] = v
+	}
+	return out, nil
+}
+
+func labelFor(labels map[int]string, classIdx int) string {
+	if name, ok := labels[classIdx]; ok {
 		return name
 	}
 	return fmt.Sprintf("class_%d", classIdx)
@@ -87,10 +116,15 @@ const confidenceThreshold = 0.5
 func main() {
 	ortLibPath := flag.String("ort-lib", "", "path to the ONNX Runtime shared library")
 	modelPath := flag.String("model", "", "path to the RF-DETR ONNX model")
+	labelsPath := flag.String("labels", "", "path to a JSON class-index-to-name file (defaults to the baseline COCO subset)")
 	flag.Parse()
 	if *ortLibPath == "" || *modelPath == "" {
 		fmt.Fprintln(os.Stderr, "rfdetr: --ort-lib and --model are required")
 		os.Exit(2)
+	}
+	labels, err := loadLabels(*labelsPath)
+	if err != nil {
+		log.Fatalf("rfdetr: %v", err)
 	}
 
 	rt, err := ort.NewRuntime(*ortLibPath, 23)
@@ -129,7 +163,7 @@ func main() {
 			log.Fatalf("rfdetr: read frame body: %v", err)
 		}
 
-		dets, err := detectOne(ctx, rt, sess, inputName, rgb, hdr.W, hdr.H)
+		dets, err := detectOne(ctx, rt, sess, inputName, labels, rgb, hdr.W, hdr.H)
 		r := reply{FrameID: hdr.FrameID}
 		if err != nil {
 			r.Err = err.Error()
@@ -143,7 +177,7 @@ func main() {
 	}
 }
 
-func detectOne(ctx context.Context, rt *ort.Runtime, sess *ort.Session, inputName string, rgb []byte, w, h int) ([]rawDetection, error) {
+func detectOne(ctx context.Context, rt *ort.Runtime, sess *ort.Session, inputName string, labels map[int]string, rgb []byte, w, h int) ([]rawDetection, error) {
 	tensor := preprocess(rgb, w, h)
 	v, err := ort.NewTensorValue(rt, tensor, []int64{1, 3, rfdetrInputSize, rfdetrInputSize})
 	if err != nil {
@@ -161,13 +195,24 @@ func detectOne(ctx context.Context, rt *ort.Runtime, sess *ort.Session, inputNam
 		}
 	}()
 
+	// Two naming conventions, tried in order: "pred_boxes"/"logits" (onnx-community's HF-style
+	// export, the baseline model) and "dets"/"labels" (rfdetr's own .export(format="onnx"),
+	// used by scripts/rfdetr-finetune/train.py's fine-tuned export) — both carry the identical
+	// [1,N,4] cx/cy/w/h and [1,N,C] per-class-logit shapes, only the graph's output names differ
+	// between the two export paths.
 	boxesVal, ok := outputs["pred_boxes"]
 	if !ok {
-		return nil, fmt.Errorf("model output has no pred_boxes")
+		boxesVal, ok = outputs["dets"]
+	}
+	if !ok {
+		return nil, fmt.Errorf("model output has neither pred_boxes nor dets")
 	}
 	logitsVal, ok := outputs["logits"]
 	if !ok {
-		return nil, fmt.Errorf("model output has no logits")
+		logitsVal, ok = outputs["labels"]
+	}
+	if !ok {
+		return nil, fmt.Errorf("model output has neither logits nor labels")
 	}
 	boxesData, boxesShape, err := ort.GetTensorData[float32](boxesVal)
 	if err != nil {
@@ -198,7 +243,7 @@ func detectOne(ctx context.Context, rt *ort.Runtime, sess *ort.Session, inputNam
 		bw := float64(boxesData[q*4+2]) * float64(w)
 		bh := float64(boxesData[q*4+3]) * float64(h)
 		dets = append(dets, rawDetection{
-			Label:      labelFor(bestClass),
+			Label:      labelFor(labels, bestClass),
 			Confidence: float64(conf),
 			Box:        box{CX: cx, CY: cy, W: bw, H: bh},
 		})

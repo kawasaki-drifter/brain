@@ -345,7 +345,7 @@ func runBench(gt groundTruth, rfdetrBin, ortLib, model string) error {
 	if err != nil {
 		return fmt.Errorf("hashing model: %w", err)
 	}
-	client, err := detect.NewClient(rfdetrBin, detect.Pinned{Path: ortLib, SHA256: ortDigest}, detect.Pinned{Path: model, SHA256: modelDigest}, "rfdetr-nano")
+	client, err := detect.NewClient(rfdetrBin, detect.Pinned{Path: ortLib, SHA256: ortDigest}, detect.Pinned{Path: model, SHA256: modelDigest}, "rfdetr-nano", "")
 	if err != nil {
 		return fmt.Errorf("detect.NewClient: %w", err)
 	}

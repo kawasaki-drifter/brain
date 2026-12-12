@@ -52,7 +52,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "videobench: model:", err)
 		os.Exit(1)
 	}
-	client, err := detect.NewClient(bin, detect.Pinned{Path: *ortLib, SHA256: ortDigest}, detect.Pinned{Path: *model, SHA256: modelDigest}, "rfdetr-nano")
+	client, err := detect.NewClient(bin, detect.Pinned{Path: *ortLib, SHA256: ortDigest}, detect.Pinned{Path: *model, SHA256: modelDigest}, "rfdetr-nano", "")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "videobench: detect.NewClient:", err)
 		os.Exit(1)

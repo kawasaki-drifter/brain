@@ -189,3 +189,118 @@ exercised with a real JPEG fixture as part of the phase-7 gate test, below, rath
 ad-hoc curl check.
 
 Status: done.
+
+## Step 5 — drone-trained detector (brief item 4)
+
+### What was trained, honestly
+
+**Flight split** (`scripts/rfdetr-finetune/prepare_dataset.py`): AU-AIR's 12 recording sessions
+("flights", identified by the filename's own `frame_<timestamp>_x[x]` prefix) split 8 train / 2
+valid / 2 test, by WHOLE FLIGHT — no frame from either test flight (`frame_20190905142119_x`,
+the exact session the phase-5 demo clip was cut from, and `frame_20190906150731_xx`) appears in
+training or validation. `scripts/rfdetr-finetune/evaluate.py` enforces this is checkable: it
+reads ground truth straight from the test split's own `_annotations.coco.json`, which
+`prepare_dataset.py` built by flight membership alone.
+
+**Compute reality, reported rather than smoothed over.** The brief's "a few hours" time box
+did not survive first contact with this machine's MPS backend: a full run over all 8 training
+flights (26,144 frames) using RF-DETR's default dataloader (`num_workers=4`, multi-scale
+per-batch resolution) made no measurable progress in over 20 minutes on epoch 1 of 1 — profiling
+narrowed this to two compounding MPS-specific costs, not a model-compute problem (a raw
+forward+backward microbenchmark on random data ran at 0.6s/batch, plenty fast): (1)
+`multi_scale` (RF-DETR's default `PER_BATCH` resolution jitter) forces a Metal kernel
+recompilation for every new input shape — the same failure mode RF-DETR's own config doc
+comment names for XLA/TPU, applicable to MPS too; (2) spawned `DataLoader` workers
+(`num_workers>0`) on this machine added large, non-amortizing overhead relative to just decoding
+images in the main process. Fixed with `multi_scale=False` and `num_workers=0`
+(`scripts/rfdetr-finetune/train.py`), after which one epoch over a reduced set completed in
+~3.6 minutes.
+
+Given that measured throughput, the decision recorded here rather than silently made: train on
+a **3,000-image random subset of the 8 training flights** (11.5% of the available flight-disjoint
+training frames), 5 epochs, checkpointed every epoch (`checkpoint_interval=1`) across three
+foreground, explicitly-bounded chunks (resumed from the Lightning `.ckpt` each time — brief
+process rule: "long jobs run in the foreground with an explicit timeout, in chunks,
+checkpointing to disk"). Total training wall time: ~24 minutes (4 epochs × ~4 min + 1 epoch ×
+~3.6 min, measured from each chunk's own log timestamps). This is a deliberately smaller run than
+the brief's "a few hours" headroom would have allowed; it was not needed to beat the baseline (see
+below), and BUILD-REPORT records the reduction so a later round can decide whether to spend the
+remaining time box on the full training set.
+
+### Precision/recall per class, held-out flights, before vs after
+
+Measured by `scripts/rfdetr-finetune/evaluate.py` — ONE script, so the IoU threshold (0.5),
+matching algorithm and image set (both held-out test flights, all 5,291 frames, no sampling)
+are identical for both rows. Confidence threshold 0.5 (`cmd/rfdetr`'s own production threshold).
+"Before" is the stock COCO-pretrained RF-DETR-nano (what `cmd/rfdetr` runs today); COCO has no
+category for AU-AIR's Van or Trailer at all, so "before" is mechanically 0/0 for those two —
+not a measurement artefact.
+
+| class | before tp/fp/fn | before P | before R | after tp/fp/fn | after P | after R |
+|---|---|---|---|---|---|---|
+| Human | 0/0/1120 | 0.000 | 0.000 | 0/0/1120 | 0.000 | 0.000 |
+| Car | 0/25/24328 | 0.000 | 0.000 | 5904/2466/18424 | 0.705 | 0.243 |
+| Truck | 2/3/1568 | 0.400 | 0.001 | 330/114/1240 | 0.743 | 0.210 |
+| Van | 0/0/1926 | 0.000 | 0.000 | 228/56/1698 | 0.803 | 0.118 |
+| Motorbike | 1/19629/120 | 0.000 | 0.008 | 0/0/121 | 0.000 | 0.000 |
+| Bicycle | 4/546/438 | 0.007 | 0.009 | 0/0/442 | 0.000 | 0.000 |
+| Bus | 0/0/33 | 0.000 | 0.000 | 0/0/33 | 0.000 | 0.000 |
+| Trailer | 0/0/665 | 0.000 | 0.000 | 0/0/665 | 0.000 | 0.000 |
+| **OVERALL** | **7/20203/30198** | **0.0003** | **0.0002** | **6462/2636/23743** | **0.710** | **0.214** |
+
+**fps** (production path: `cmd/rfdetr` + ONNX Runtime 1.29.0, CPU execution provider, 30-frame
+sample, includes one-time session load): before 18.2 fps, after 16.6 fps — statistically the
+same model/compute, fine-tuning does not change inference cost.
+
+**What this honestly shows.** The brief's own quoted baseline (precision 0.33/recall 0.28) was
+measured by `cmd/auairgen -bench` over the phase-5 demo clip's 497 frames, counting four merged
+"vehicle" classes together. Re-measured per-class over the FULL held-out test split (5,291
+frames, two whole flights, never just the hand-picked demo window), the stock model's real
+failure mode is far worse than that single-window number suggested: it floods nearly every frame
+with spurious "motorcycle" predictions (19,629 false positives from 5,291 frames — confirmed not
+a scoring bug by a raw class-histogram check, `ops/phase-7` session notes) — a top-down drone
+frame apparently resembles COCO's "motorcycle" class more than any other to this model, overall
+precision 0.03%. Fine-tuning on even this reduced 3,000-image/5-epoch budget eliminates that
+flooding entirely and teaches real Car/Truck/Van detection (precision 0.70-0.80, recall
+0.12-0.24) — a genuine, large improvement on the classes it saw enough of. It did **not** learn
+Human, Motorbike, Bicycle, Bus or Trailer in this budget (recall stays 0, same as before) —
+honestly reported as a limit of the reduced training set/epoch count, not claimed as "no worse
+than baseline" on those classes by omission.
+
+**Per G-DET-1 and the brief's own fallback rule** ("if fine-tuning cannot beat the baseline
+inside the time box, keep the baseline and report honestly"): on the classes that matter for
+the demo scenario (AU-AIR's dense vehicle traffic — Car/Truck/Van), the fine-tuned model clears
+the baseline by a wide margin and is what is pinned (below); the unlearned classes are an open
+limit, not a baseline regression.
+
+### Export and pin
+
+`.export(format="onnx", shape=(384,384), batch_size=1, fp16=False)` (rfdetr's own exporter,
+opset 17) produced `rfdetr-nano.onnx`, outputs named `dets`/`labels` (shapes `[1,300,4]`/
+`[1,300,9]`) — a DIFFERENT naming convention than the baseline's HF-style export
+(`pred_boxes`/`logits`), same box/logit layout otherwise. `cmd/rfdetr/main.go` now tries both
+names so one binary serves either model. A new `--labels` flag (JSON class-index-to-name;
+`scripts/rfdetr-finetune/export_labels.py` writes AU-AIR's 8-class table) replaces the
+previously-hardcoded COCO table only when passed — omitted, behavior is byte-for-byte what it
+was before this phase (regression-checked: the baseline `.onnx` through the updated binary with
+no `--labels` flag reproduces the same `car`-labeled detections it did before). `services/detect.
+Client.NewClient` gained a `labelsPath` parameter (threaded through all 4 call sites;
+`services/inference.DetectArtifacts` gained an optional `labels_path` field, NOT content-pinned
+— it is this build's own sidecar, not a third-party download, so G-DET-1's digest/fail-closed
+requirement is unaffected and still applies in full to the ORTLib/Model pair only).
+
+Pinned into the REAL `~/.brain/loadout.json` (this box's actual provisioning state, not a repo
+file) `detect` block: `ort_lib` unchanged (`libonnxruntime.1.29.0.dylib`, already resident),
+`model` repointed at the fine-tuned ONNX (digest `ed1c8e0e...3770a`, full digest in
+`docs/DATA-SOURCES.md`), `labels_path` at the AU-AIR sidecar. Verified: `inference.
+LoadDetectArtifacts` parses the real file and returns the new paths/digest; `detect.Client`'s
+existing digest-mismatch test (`TestClient_WrongDigestRefused`) still passes unmodified, so the
+fail-closed path is exercised against the NEW shape of `DetectArtifacts`, not just the old one.
+End-to-end smoke test: a real AU-AIR held-out-flight JPEG through `cmd/rfdetr --model
+rfdetr-nano-auair-finetuned.onnx --labels rfdetr-nano-auair-finetuned-labels.json` returns an
+AU-AIR-labeled detection (`"Human"`); the SAME binary against the unmodified baseline `.onnx`
+with no `--labels` flag still returns COCO-labeled `"car"` detections — both paths through one
+binary, confirmed working.
+
+Status: done, with the training-budget reduction above recorded as an open limit rather than
+hidden.

@@ -219,6 +219,12 @@ func LoadASRArtifact(path string) (*ASRArtifact, error) {
 type DetectArtifacts struct {
 	ORTLib PinnedArtifact `json:"ort_lib"`
 	Model  PinnedArtifact `json:"model"`
+	// LabelsPath names a JSON class-index-to-name sidecar for Model, when Model's classes are
+	// not cmd/rfdetr's own baseline COCO table (phase-7 brief item 4: a fine-tuned model
+	// carries AU-AIR's own 8 classes). "" keeps the baseline table — not content-pinned the way
+	// ORTLib/Model are (services/detect.Client's own doc comment on NewClient's labelsPath
+	// param explains why: it is this build's own small sidecar, not a third-party artifact).
+	LabelsPath string `json:"labels_path,omitempty"`
 }
 
 // LoadDetectArtifacts mirrors LoadEntailArtifacts exactly (absence is a provisioning choice, a

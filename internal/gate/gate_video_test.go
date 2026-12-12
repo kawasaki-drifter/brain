@@ -307,7 +307,7 @@ func TestGateVID5_WrongDigestRefused(t *testing.T) {
 	ortLib, _ := videoTestArtifactPaths(t)
 	bin := buildRFDETRHelper(t)
 	_, err := detect.NewClient(bin, detect.Pinned{Path: ortLib, SHA256: sha256OfFile(t, ortLib)},
-		detect.Pinned{Path: ortLib, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}, "rfdetr-nano")
+		detect.Pinned{Path: ortLib, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}, "rfdetr-nano", "")
 	if err == nil {
 		t.Fatal("expected a digest-mismatch error, got nil")
 	}

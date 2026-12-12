@@ -82,6 +82,23 @@ dependencies, recorded here because it is a font rather than a Go module).*
 | SHA-256 | `IBMPlexSans-Variable.ttf`: matches superConductor's `superConductor/Fonts/IBMPlexSans-Variable.ttf` (537,244 bytes, unmodified)<br>`IBMPlexMono-Regular.ttf`: 135,580 bytes, unmodified<br>`IBMPlexMono-Medium.ttf`: 136,704 bytes, unmodified |
 | Used for | `cmd/braind`'s Instrument-language shell: `@font-face`-declared in `webmap/style.css`, served from this binary's own embedded `webmap/fonts/` (never fetched from a CDN — the strict CSP, `font-src 'self'`, makes an external font load a build-time and runtime impossibility, not just a style convention). |
 
+## RF-DETR fine-tuned on AU-AIR (phase 7)
+
+*Phase 7, BRIEF.md item 4: fine-tune RF-DETR on AU-AIR only, split by flight, export ONNX, pin
+through the magazine. Full method, numbers and honesty notes in
+`ops/phase-7/BUILD-REPORT.md` "Step 5"; this entry is the licence/provenance record.*
+
+| | |
+|---|---|
+| Base model | RF-DETR-nano (Roboflow) |
+| Training package | `rfdetr` Python package v1.13.2 (PyPI), **Apache-2.0**. Used only on this Mac, in a throwaway venv (`~/.brain/venvs/rfdetr/`, not committed) — brain's own Go binaries never link it; it produced one ONNX export file, which is what ships. |
+| Training data | AU-AIR (CC-BY) only — see the AU-AIR entry above for licence/citation. Split by FLIGHT (the filename's own session prefix), never by frame: 8 of 12 flights train (26,144 frames; a 3,000-frame random subset of those 8 flights was the ACTUAL set trained on this round, see BUILD-REPORT.md), 2 flights valid (1,388 frames, monitoring only), 2 flights test (5,291 frames — includes `frame_20190905142119_x`, the exact flight the phase-5 demo clip was cut from — the reported held-out numbers below). |
+| Fine-tuned weights | `~/.brain/models/rfdetr-nano-auair-finetuned.onnx` (outside the repo) |
+| SHA-256 | `ed1c8e0ee7e9a972803047a174feab74ced6eea7578d24e3de3dd6ac81b3770a` |
+| Labels sidecar | `~/.brain/models/rfdetr-nano-auair-finetuned-labels.json` — AU-AIR's 8 native classes (Human, Car, Truck, Van, Motorbike, Bicycle, Bus, Trailer), class-index 1-8 (index 0 reserved, same convention the baseline COCO table already used). Not content-pinned (see `services/detect.Client.NewClient`'s own doc comment: it is this build's own small sidecar, not a third-party artifact). |
+| Pinned via | `~/.brain/loadout.json`'s `detect` block (ORTLib unchanged — `libonnxruntime.1.29.0.dylib`, MIT, already in use for the baseline detector) |
+| Used for | `cmd/rfdetr`'s `--model`/`--labels` flags, loaded by `services/detect.Client` exactly as the baseline model was — swap is a loadout edit, no code change (brief item 4: "pin through the magazine"). |
+
 ## PDF export library (`github.com/go-pdf/fpdf`)
 
 *Phase 7, BRIEF.md item 3: "Pure-Go PDF library with a permissive licence (record it)."*
