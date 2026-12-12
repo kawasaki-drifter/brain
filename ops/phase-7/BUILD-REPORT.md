@@ -133,3 +133,59 @@ rendering logic that could diverge — and is exercised as a gate test (chained 
 `make gate-phase7`) alongside the headless-browser checks, in the gate step below.
 
 Status: done.
+
+## Step 4 — PDF export (brief item 3)
+
+New dependency: `github.com/go-pdf/fpdf` v0.9.0 (MIT, pure Go, no cgo) — recorded in
+`docs/DATA-SOURCES.md`. **`services/export` (superConductor's own L3.6 export shell) is left
+untouched.** It builds a signed, hold-to-confirm-gated classified export bound to an operator
+keypair — a different trust boundary than "the browser downloads a PDF over loopback," and
+retrofitting it would mean inventing a brain-side operator signing key this phase has no other
+use for. `cmd/braind/exportpdf.go` is a new, much smaller renderer sized to what the brief
+actually asks for.
+
+Design, to make G-PDF-1 trivially true rather than separately maintained: `POST
+/v1/export/pdf` takes the EXACT `analyst.ReportResult` JSON the browser already received from
+`/v1/report` (app.js's `exportPDF` forwards it verbatim) and renders it — there is no second
+draft call, so "every line from `/v1/report`" is the same object, not a re-derived one. Per
+line: a `[CLASS]` header (`UNKNOWN (failed_check)` when the line is UNKNOWN — never dropped),
+the line text, and a `cites: ev:...` row for every evidence ID. Any cited evidence ID that
+resolves to a stored JPEG (`store.GetBlob`, content-type `image/jpeg` — `internal/obs`'s own
+"one keyframe per track" convention) is drawn inline via `fpdf.RegisterImageOptionsReader`/
+`ImageOptions`, scaled to a 240pt max width. The header is `SYNTHETIC / DEMO DATA`, generation
+time (`time.Now().UTC()`, RFC3339), and the generator model + digest read straight from
+`analyst.Client.Model()`/`Digest()` — the same pinned identity `/v1/ask`/`/v1/report` already
+stamp on every line's provenance, never a separately-tracked copy. Content streams are
+generated uncompressed (`pdf.SetCompression(false)`) — the same reasoning
+`services/export/pdfwriter.go`'s own doc comment gives ("a Flate-compressed content stream
+would hide [literal substrings] from a byte search") — so G-PDF-1's gate mutant (drop UNKNOWN
+lines → RED) can literal-byte-search the PDF rather than need a PDF parser.
+
+Frontend: `exportPDF(reportResult)` POSTs the in-memory result, receives a PDF `Blob`, and
+triggers a save via a temporary `<a download>` + `URL.createObjectURL` — same-origin fetch, a
+local file save, nothing sent anywhere else (brief item 3's "download to the operator's machine
+only").
+
+Verified by curl against a live `braind` (software dev key, no analyst configured — the
+`generatorModel`/`generatorDigest` fallback to `"unconfigured"`/`""` renders as `unpinned`, an
+honest absence rather than a placeholder that looks real) with a hand-built `ReportResult`
+carrying one `measured` line (with a cited evidence ID) and one `unknown` line:
+
+```
+HTTP/1.1 200 OK
+Content-Disposition: attachment; filename="brain-sitrep-20261212T204214Z.pdf"
+Content-Type: application/pdf
+```
+Byte-search over the returned PDF (uncompressed, confirmed by the `%PDF-1.3` header and literal
+match counts, not by assertion):
+```
+grep -ac "SYNTHETIC / DEMO DATA"   → 1
+grep -ac "UNKNOWN"                 → 1
+grep -ac "ALPHA 1 reported"        → 1
+grep -ac "ev:cot:ALPHA-1@0"        → 1
+```
+Keyframe image embedding (the `fpdf.RegisterImageOptionsReader`/`ImageOptions` path) is
+exercised with a real JPEG fixture as part of the phase-7 gate test, below, rather than by this
+ad-hoc curl check.
+
+Status: done.

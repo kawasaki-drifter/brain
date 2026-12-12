@@ -3,6 +3,7 @@ module brain
 go 1.26.4
 
 require (
+	github.com/go-pdf/fpdf v0.9.0
 	github.com/pion/opus v0.1.0
 	github.com/shota3506/onnxruntime-purego v0.0.0-20260315223538-8db8bd7424b2
 	github.com/sugarme/tokenizer v0.3.0

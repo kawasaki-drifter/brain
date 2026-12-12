@@ -82,6 +82,17 @@ dependencies, recorded here because it is a font rather than a Go module).*
 | SHA-256 | `IBMPlexSans-Variable.ttf`: matches superConductor's `superConductor/Fonts/IBMPlexSans-Variable.ttf` (537,244 bytes, unmodified)<br>`IBMPlexMono-Regular.ttf`: 135,580 bytes, unmodified<br>`IBMPlexMono-Medium.ttf`: 136,704 bytes, unmodified |
 | Used for | `cmd/braind`'s Instrument-language shell: `@font-face`-declared in `webmap/style.css`, served from this binary's own embedded `webmap/fonts/` (never fetched from a CDN — the strict CSP, `font-src 'self'`, makes an external font load a build-time and runtime impossibility, not just a style convention). |
 
+## PDF export library (`github.com/go-pdf/fpdf`)
+
+*Phase 7, BRIEF.md item 3: "Pure-Go PDF library with a permissive licence (record it)."*
+
+| | |
+|---|---|
+| Library | `github.com/go-pdf/fpdf` v0.9.0 — the community-maintained successor to `jung-kurt/gofpdf`, same API. Pure Go, no cgo, no native dependency. |
+| Licence | **MIT** (`LICENSE` in the module, "Copyright (c) 2021 The Go-PDF authors / 2020 David Barnes / 2017 Kurt Jung and contributors"). |
+| Fetched from | `https://proxy.golang.org` via `go get github.com/go-pdf/fpdf@v0.9.0`, vendored (`go mod vendor`, CLAUDE.md rule 6). |
+| Used for | `cmd/braind/exportpdf.go`'s `renderReportPDF`: SITREP/timeline export to a downloadable PDF (phase-7 brief item 3) — every line with its class and evidence IDs, UNKNOWN lines included, JPEG keyframes embedded inline, a "SYNTHETIC / DEMO DATA" header with generation time and the generator model+digest. Content streams are generated UNCOMPRESSED (`pdf.SetCompression(false)`) so the phase-7 gate's text-presence checks can byte-search the file directly, the same posture `services/export/pdfwriter.go`'s own doc comment already takes for the SAME reason — but that package itself is untouched: it is superConductor's unmodified classification-export shell (a signed hold-to-confirm gesture bound to an operator keypair), a different trust boundary than "a browser downloads a PDF over loopback," so this phase writes its own, much smaller renderer rather than retrofitting that one. |
+
 ## ffmpeg KLV samples
 
 | | |

@@ -90,6 +90,7 @@ func newServer(store *obs.Store, takDoor *tak.Door, kafkaDoor *kafka.Door, mumbl
 	s.mux.HandleFunc("/v1/insights", s.handleInsights)
 	s.mux.HandleFunc("/v1/ask", s.handleAsk)
 	s.mux.HandleFunc("/v1/report", s.handleReport)
+	s.mux.HandleFunc("/v1/export/pdf", s.handleExportPDF)
 	s.mux.HandleFunc("/v1/magazine", s.handleMagazine)
 	s.mux.HandleFunc("/v1/provision", s.handleProvision)
 	s.mux.HandleFunc("/v1/replay/timeline", s.handleReplayTimeline)

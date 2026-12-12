@@ -509,16 +509,35 @@ async function runReport(kind, label) {
     html += `<div class="export-row"><button data-export-kind="${escapeHTML(kind)}">Export PDF</button></div>`;
     out.innerHTML = html;
     const btn = out.querySelector('[data-export-kind]');
-    if (btn) btn.addEventListener('click', () => exportPDF(kind));
+    if (btn) btn.addEventListener('click', () => exportPDF(res));
   } catch (e) {
     out.innerHTML = `<div class="meta">brain could not draft a ${escapeHTML(label)}: ${escapeHTML(String(e))}</div>`;
   }
 }
 
-function exportPDF(kind) {
-  // services/export writes the file to disk and this navigates the browser to the download —
-  // the operator's own machine, nothing sent anywhere else (brief item 3).
-  window.location.href = '/v1/export/pdf?kind=' + encodeURIComponent(kind);
+// exportPDF POSTs the EXACT ReportResult this page already received from /v1/report — never a
+// second draft — so the PDF is guaranteed to carry every line /v1/report returned (G-PDF-1).
+// The response is a same-origin PDF blob; a temporary <a download> triggers the browser's own
+// save dialog. Nothing is sent anywhere else — this is a loopback POST and a local file save.
+async function exportPDF(reportResult) {
+  try {
+    const res = await fetch('/v1/export/pdf', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reportResult),
+    });
+    if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `brain-${reportResult.kind}-${new Date().toISOString().replace(/[:.]/g, '')}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    const out = document.getElementById('analyst-result');
+    out.innerHTML += `<div class="meta">PDF export failed: ${escapeHTML(String(e))}</div>`;
+  }
 }
 
 document.getElementById('ask-button').addEventListener('click', runAsk);
