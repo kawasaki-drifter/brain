@@ -26,6 +26,45 @@ MPEG-TS with MISB ST 0601 KLV written from the dataset's own per-frame GPS/altit
 run through RF-DETR, and used as the rebased demo scenario (`ops/phase-5/BUILD-REPORT.md` "AU-AIR
 clip selection" and "Rebased demo scenario"). |
 
+## Models
+
+### NLI entailment specialist (`cross-encoder/nli-deberta-v3-small`)
+
+*Phase 6 round 7 (`ops/phase-6/BRIEF-R7.md` Fix 2; operator ruling 2026-12-12 13:35: "Go ahead").*
+
+| | |
+|---|---|
+| Model | `cross-encoder/nli-deberta-v3-small` — a DeBERTa-v3-small cross-encoder fine-tuned for NLI (MultiNLI + SNLI), the same model superConductor's own `docs/design/meaning-aware-veto.md` calibrated and shipped (32/33, 0 Wall-A leaks across thresholds 0.3-0.8). |
+| Licence | **Apache-2.0**, per the model's own Hugging Face repository card (`huggingface.co/cross-encoder/nli-deberta-v3-small`, `cardData.license: apache-2.0`). Base model `microsoft/deberta-v3-small` is MIT-licensed; the fine-tune itself is published Apache-2.0 by `cross-encoder` (Nils Reimers / sentence-transformers). |
+| Artifact | The model's OWN published ONNX export (`onnx/model.onnx`, fp32, 568,032,787 bytes) — not a local conversion. superConductor's own design doc names fp32 as the safe default (quantised variants measurably leak); fetched directly rather than re-derived so the shipped bytes match what Hugging Face itself serves, byte for byte. |
+| Fetched from | `https://huggingface.co/cross-encoder/nli-deberta-v3-small/resolve/main/onnx/model.onnx` (model), `.../resolve/main/tokenizer.json` (tokenizer, HF fast-tokenizer format, `DebertaV2Tokenizer`), `.../resolve/main/config.json` (label order: `{0: contradiction, 1: entailment, 2: neutral}`, confirmed to match `cmd/brain-entail`'s own `labels` array). |
+| Stored at | `~/.brain/models/nli/{model.onnx, tokenizer.json, config.json}` (outside the repo, CLAUDE.md rule 5) |
+| SHA-256 | `model.onnx`: `59fd8dd78926e15907ab419303179e4196bdedd710e888773e2f0143fe430897`<br>`tokenizer.json`: `5124ef2ead1a10a717703bc436de7f353da76d6340e4587719b42b1693707964` |
+| Used for | `internal/analyst`'s claim-support veto (`checkEntailment`, `check.go`) and the question-premise check's confirmatory pass (`premise.go`) — never writes a claim, only scores a (premise, hypothesis) pair; the product (not the model) owns the admit/refuse decision. Pinned by content through `~/.brain/loadout.json`'s `entail` block (`services/inference.LoadEntailArtifacts`); a digest mismatch refuses activation (fails closed). |
+
+### ONNX Runtime native library
+
+| | |
+|---|---|
+| Release | `onnxruntime-osx-arm64-1.32.0` (Microsoft) |
+| Licence | **MIT** (the release's own `LICENSE` file, "Copyright (c) Microsoft Corporation"). |
+| Artifact | `lib/libonnxruntime.1.32.0.dylib` (the real, versioned file — not the `libonnxruntime.1.dylib` symlink alongside it in the release archive; `cmd/brain-entail`/`services/entail` open artifacts `O_NOFOLLOW`, so a symlink would refuse at activation). |
+| Fetched from | `https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-arm64-1.32.0.tgz` |
+| Stored at | `~/.brain/models/nli/libonnxruntime.dylib` (outside the repo; renamed from the versioned filename for `cmd/brain-entail`'s `--ort-lib` flag, content unchanged — same SHA-256 as the release's own `lib/libonnxruntime.1.32.0.dylib`), `LICENSE-onnxruntime.txt` alongside it |
+| SHA-256 | `51c5a25a3dfafd74f62f403e6e0dc7881d97c0e627c703a4d9548c5677abc8fd` |
+| Used for | Loaded via `purego` (no cgo) by the vendored `github.com/shota3506/onnxruntime-purego`, inside `cmd/brain-entail` only — brain's own server binary never links it. API version requested: 23 (`ort.NewRuntime(dylib, 23)`); this 1.32.0 release still serves that version (confirmed: the real model/tokenizer pair classifies correctly against it, matching superConductor's own prototype reference values — `docs/design/entailer-prototype.go.txt`, read-only). |
+
+### `cmd/brain-entail` binary and `go.mod` additions
+
+Ported in spirit from superConductor's `cmd/scd-entail/main.go` (read-only reference, CLAUDE.md rule 1) —
+`cmd/brain-entail/main.go` is brain's own file, built for brain, never a copy of superConductor's build
+output. One new direct Go module dependency, vendored (`go mod vendor`, CLAUDE.md rule 6):
+`github.com/sugarme/tokenizer` (Apache-2.0, pure Go `tokenizer.json` reader, no cgo).
+`github.com/shota3506/onnxruntime-purego` was already a direct dependency carried in from
+`services/entail`'s own `go.mod` requirement at the phase-1 core import, unused by any binary until this
+round. No GPL/AGPL dependency introduced (`sugarme/tokenizer`/`regexpset`: Apache-2.0; `emirpasic/gods`,
+`mitchellh/colorstring`, `rivo/uniseg`, `schollz/progressbar`: BSD/MIT; `golang.org/x/text`: BSD-3).
+
 ## ffmpeg KLV samples
 
 | | |

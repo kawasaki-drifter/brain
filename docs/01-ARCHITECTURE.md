@@ -79,10 +79,24 @@ The October draft split roles by tier and required a T1 verifier to admit any T3
 |---|---|---|
 | Draft, describe, transcribe, detect | The model the analyst selected for that capability | Trusted. Its name, digest and grade are on every line it produced. |
 | Evidence check | **No model** | Deterministic: cited IDs resolve, time windows hold, grids/callsigns/numbers appear in the evidence (`design/observation-and-evidence.md` §4.3). |
+| Question-premise check | **No model, first; the NLI entailer second, confirmatory only** | Deterministic: a WH-question's own presupposed clause ("why did X fire on Y" presupposes "X fired on Y") must be lexically supported somewhere in what was retrieved for the question, or the question is refused before the analyst drafts anything. The NLI entailer may additionally confirm the store's text actually ENTAILS the premise, not merely shares its words — but its absence or a transport error never itself refuses a question the deterministic check already cleared (`internal/analyst/premise.go`). |
+| Claim-support veto | **The deterministic lexical-support guard AND the NLI entailer, both** | A drafted claim must pass round 6's own lexical-support guard (every content word grounded, or a configured synonym) AND be ENTAILED by its cited evidence at or above the pinned threshold (0.5) — this is the inherited meaning-aware veto (below), now wired to brain's own claim-checking path, FAILING CLOSED on any entailer error (`internal/analyst/check.go`'s `checkEntailment`). |
 | Class assignment | No model | Deterministic, as in superConductor. |
 
-The inherited NLI entailer (`services/entail`) is not on the default path; it stays in the import for the
-free-text op-documents store and runs only where a claim cites document prose.
+**Ruled 2026-12-12** (round-6 REVIEW.md's own FAIL; `ops/phase-6/BRIEF-R7.md`; operator word 13:35,
+"Go ahead"): the inherited NLI entailer (`services/entail`, `api/grounding`'s `Entailer` seam) is now ON
+the default `/v1/ask`/`/v1/report` path, replacing round-6's lexical-only claim-support guard as a second,
+AND-ed veto (not a strict replacement — see `internal/analyst/check.go`'s own doc comment for the measured
+reason: the small cross-encoder NLI model alone is fooled by a fabricated-location-name substitution that
+keeps every other word and number identical, a documented class of cross-encoder weakness — the
+deterministic lexical guard still catches that shape, while the NLI model catches the shape the lexical
+guard could not: a claim that is fully grounded but answers a different, unrelated question). The specialist
+is `cmd/brain-entail` (ported in spirit from superConductor's `cmd/scd-entail`, read-only reference) — the
+only binary that links the native onnxruntime library (via `onnxruntime-purego`, no cgo), run
+out-of-process exactly as `services/entail.Client` already expects. Model, licence, digest and threshold are
+recorded in `docs/DATA-SOURCES.md` and pinned through `~/.brain/loadout.json`'s `entail` block
+(`services/inference.LoadEntailArtifacts`) — a digest mismatch or an absent pin disables `/v1/ask` and
+`/v1/report` entirely (fails closed) rather than silently falling back to a weaker check.
 
 ### 2.5 Proactivity *(superConductor §2.4 unchanged, and load-bearing)*
 Tier 1 deterministic interrupt (analyst-set rules only) · Tier 2 the quiet ranked list (LOOK) · Tier 3
@@ -187,6 +201,7 @@ the numbers, not before them.
 
 | Date | Change | Reason |
 |---|---|---|
+| 2026-12-12 | §2.4 amended: a deterministic question-premise check runs before drafting; the inherited NLI entailer is now on the default `/v1/ask`/`/v1/report` path, AND-ed with (not replacing) the round-6 lexical-support guard. | `00` §7, 2026-12-12; `ops/phase-6/BRIEF-R7.md`; operator ruling 13:35 "Go ahead". |
 | 2026-12-08 | §2.4 rewritten: selected model trusted, no verifier tier (`00` Open 1); no Kafka write-back (`00` Open 5). | Operator word, 21:07. |
 | 2026-12-08 | v0.2: Kafka door and media servers (§4), core imported at 56406a14a (§1), best-local magazine default (§2), map surface (§6). | `00` §7, 2026-12-08. |
 | 2026-10-14 | Created as a delta on superConductor's architecture. | `00` §7, 2026-10-14. Two products on one core: this file names the shared core exactly so the split is an extraction, not a rewrite. |
