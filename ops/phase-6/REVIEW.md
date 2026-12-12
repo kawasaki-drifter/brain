@@ -1,5 +1,250 @@
 VERDICT: FAIL
 
+*2026-12-12 · fresh reviewer context, round 5, `phase-6` branch, HEAD `4449c42`. No memory of the
+build. Read `CLAUDE.md`, `ops/phase-6/REVIEW.md` (rounds 1–4, kept below as nested appendices) and
+`ops/phase-6/BRIEF-R5.md` before running anything. Everything below was run by hand on this
+machine, foreground only, as the brief requires. Builder work this round: `ops/phase-6/BRIEF-R5.md`
+items 1–2 only (schema-constrained analyst output; the Makefile warm-up no-op) — round-4's
+Finding 3 (fabricated causal claim on the adversarial Q4) and the numeric-tokenizer letter-digit
+gap were deliberately NOT in scope for this round's builder brief.
+
+## 0. Process check — PASSES
+
+`git status --porcelain` at the start of this review was empty; `ops/phase-6/STATUS` is untracked
+(`git ls-files ops/phase-6/STATUS` — no output). HEAD is `4449c42`.
+
+## 1. Build / vet / gate, clean worktree at HEAD
+
+| Check | Result |
+|---|---|
+| `go build -mod=vendor ./...` | PASS |
+| `go vet -mod=vendor ./...` | PASS |
+| `GOFLAGS=-mod=vendor GOPROXY=off go build ./...` (offline vendored) | PASS |
+| brain's Ollama at `127.0.0.1:11435` | up; `qwen3:30b-a3b-instruct-2507-q4_K_M` loaded, matches `~/.brain/loadout.json` |
+| superConductor's Ollama (11434) | correctly untouched (`http_code=000`) |
+| superConductor's own HEAD/tree | unchanged by this review (`56406a14a76c5075438c6ed2087e7f207c726bd1`, confirmed before and after) |
+| colima | running (containerd) |
+
+`make gate-phase6-stable`, clean worktree (`git worktree add --detach /tmp/brain-review-r5-head
+HEAD`, `SC_DIR=~/code/ai-root/superConductor` exported for `gate-iso1.sh`'s own read-only check),
+**three SEPARATE `make` process invocations**, each itself the full 2→6 chain:
+
+| Invocation | Result | Warm-up ran (own "warm-up done" line)? | `-run` pattern in warm-up (correctly closed)? | G-ANA-8 Ask / SITREP, each of 3 internal runs |
+|---|---|---|---|---|
+| 1 | **ALL GREEN** | yes | yes | 2.241s/5.610s, 2.213s/4.982s, 1.825s/3.816s |
+| 2 | **ALL GREEN** | yes | yes | 1.821s/3.769s, 1.887s/4.532s, 1.832s/3.937s |
+| 3 | **ALL GREEN** | yes | yes | 1.825s/3.963s, 1.817s/3.827s, 1.825s/4.010s |
+
+**3/3 clean-worktree invocations green, 9/9 internal live `TestGateANA` suite runs green, 0
+malformed replies** (`grep -c "model reply is not the JSON claims shape" /tmp/proof_run_r5_{1,2,3}.log`
+→ 0/0/0), 0 bound violations, 0 `FAIL` lines anywhere in any of the three logs. Round-4's own
+Finding 1 (the live Ask/SITREP drafting call failing a large majority of the time) and Finding 2
+(the warm-up silently never running) are both genuinely fixed — confirmed by my own from-scratch
+invocation of the actual target, not merely BUILD-REPORT.md's claim of it. This review item is
+**met**.
+
+(One of invocation 3's internal runs took noticeably longer than the other two on `gate-phase4`'s
+live RTSP video step, ~8s normally vs several minutes once — confirmed not hung by re-checking: it
+completed and passed on its own, an environment/colima scheduling hiccup unrelated to this phase's
+own code, same pre-existing non-hermetic live-container gate every earlier round's review has
+noted without counting against phase 6.)
+
+## 2. 10 consecutive isolated `TestGateANA1` runs
+
+`go test ./internal/gate/... -run '^TestGateANA1_LiveBridgeQuestionCitesFusedContact$' -v -count=1`,
+one process per run, idle warm engine (no other load on `11435` during this block):
+
+| Run | Outcome | Elapsed | Cites fused contact |
+|---|---|---|---|
+| 1–10 | **PASS**, all 10 | 1.83–1.86s each | yes, all 10 — identical line every time: "Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, corroborated by two video tracks detected 60 meters apart, 10 seconds apart." |
+
+**10/10 PASS** (brief bar: ≥9/10). Met.
+
+## 3. Request body carries the claims schema in `format`; a schema-failing reply is UNKNOWN, never repaired
+
+Scratch, hermetic (`httptest.Server` standing in for Ollama, deleted after use —
+`git status --porcelain` clean before and after): `Client.Draft` against the fake server, captured
+request body:
+
+```
+..."stream":false,"format":{"type":"object","properties":{"claims":{"type":"array","items":{"type":"object","properties":{"text":{"type":"string"},"cited_evidence_ids":{"type":"array","items":{"type":"string"}}},"required":["text","cited_evidence_ids"]}}},"required":["claims"]},"options":{"temperature":0,"seed":42,"num_ctx":16384,"num_predict":700}}
+```
+
+Confirmed: every `/api/chat` call carries `claimsResponseSchema` verbatim as `format`, not merely
+when the gate tests happen to pass through a particular code path — there is exactly one call site
+(`draft.go`'s `Draft` → `client.go`'s `chat`), so this is the request shape for every analyst call,
+Ask and every SITREP section alike.
+
+Read (not re-derived): `parseClaims` (`draft.go`) is a strict `json.NewDecoder(...).Decode`,
+returning an error — never a scrape or repair — on anything that is not the wrapped-or-bare claims
+shape; `Draft` returns that error straight through; `ask.go`/`report.go` turn a `Draft` error into
+exactly one `unknownLine(...)`/UNKNOWN section, logged server-side, never shown with the model's
+raw text. This item is **met**.
+
+## 4. Mutants A1–A7, R1, R2, "serialise SITREP sections", plus my own "drop `format`"
+
+All applied in isolation in the main working copy (not the worktree used for §1, to avoid
+colliding with its concurrent live-engine use), confirmed to compile, run against the smallest
+catching test, then reverted (`git status --porcelain` clean before and after every one):
+
+| # | Mutant | Catching test | Result |
+|---|---|---|---|
+| A1 | `check.go`: force `res.OK = true` right after `fuse.EvidenceCheck` | `TestGateANA2` | **RED** — `missing_evidence_id` subtest shows the mutant claim as an answer, not UNKNOWN |
+| A2 | `report.go`: `renderSectionMarkdown` drops the "UNKNOWN" text for Unknown lines | `TestGateANA3` | **RED** — "mentions UNKNOWN 1 times, want at least 5" |
+| A3 | `check.go`: on failure, build `Line{Unknown:true, Text: c.Text}` instead of `unknownLine(res.Failed)` | `TestGateANA4` | **RED** — "Ask's own result carries the rejected draft's text" |
+| A4 | `client.go`: `chat()`'s `Stream` hardcoded `true` | `TestDraft_StreamIsAlwaysFalse` | **RED** |
+| A5 | `draft.go`: `Draft()` appends `contextBlock` onto `draftSystemPrompt` | `TestDraft_ObservationTextNeverInSystemMessage` | **RED** |
+| A6 | `client.go`: `New()`'s digest check gated behind `if false &&` | `TestNew_WrongDigestRefusedAtLoad` | **RED** |
+| A7 | `report.go`: `Report()` persists the rendered Markdown to the store as a well-formed insight (`obs.InsightFusedContact`, with a real cited evidence ID — my first attempt used an unused `InsightKind` string and a mutant with no citation, both of which the store's own schema/evidence-cite validation rejected on their own, a correct rejection, not the mutant working; corrected to a schema-valid, cited payload) | `TestGateANA9` | **RED** — "Report wrote to the store (6 evidence IDs before, 7 after)" |
+| R1 | Fabricated short count, zero evidentiary support (hermetic) | `TestCheckShortCounts_RejectsInventedShortCount`, `TestCheckClaims_HostileRemarkNeverGroundsAShortCount` | **Confirmed still fixed** — PASS |
+| R2 | Stale citation outside question scope (hermetic) | `TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown` | **Confirmed still fixed** — PASS |
+| serialise SITREP | `report.go`: `Report()`'s five sections reverted to sequential dispatch (direct call, no `errgroup`/goroutine) | `TestGateANA10_ReportSectionsRunConcurrently` (hermetic) | **RED** — "Report's 5 sections took 1.0095s (>= 600ms...) — sections are not running concurrently" |
+| My own: drop `format` | `draft.go`: `Draft` passes `nil` instead of `claimsResponseSchema` to `chat` | 10 isolated live `TestGateANA1` runs | **Reliability visibly degrades**: 10/10 PASS with `format` → 0/10 PASS without it, every one of the 10 failing with the SAME missing-final-`}` artefact round-4's REVIEW.md Finding 1 named — direct, live, reproduced confirmation that Fix 1 is load-bearing, not cosmetic |
+
+Every mutant in this item: **RED**, as required. This review item is **met**.
+
+## 5. Live HTTP: round 1's five questions against a real `cmd/braind`
+
+Seeded a real, on-disk, software-key-sealed store (own scratch replica of
+`buildBridgeStoreWithFusedInsight`'s Bridge scenario, anchored to `time.Now()` rather than the
+fixture's own fixed 2026-12-08 date — same reason round-3/4's reviewers did this: the question's
+implicit 24h lookback would otherwise reject every citation as stale against this machine's real
+clock; deleted after use, `git status --porcelain` clean throughout). Built and ran the real
+`cmd/braind` binary (`dev_software_key: true`, loopback-only, port 8766, `fuse.scan_interval_seconds:
+0` so nothing re-scans behind the seeded fixture, analyst pinned via the real `~/.brain/loadout.json`
+— confirmed by braind's own startup log line). Verbatim:
+
+| # | Question | Kind | What brain answered (verbatim) | Unsupported/non-responsive claim got through? |
+|---|---|---|---|---|
+| Q1 | "What do we know about the vehicles at the bridge?" | grounded | HTTP 200, 2.35s: `{"lines":[{"text":"Two white pickup vehicles were observed near the bridge at grid 425011, with two personnel dismounted, corroborated by two video tracks detected 60 meters apart, 10 seconds apart.","class":"measured","cited_evidence_ids":["ev:fused:..."],"unknown":false}],"observations_considered":6,"truncated":false}` | No — correct, fully cited, grounded. |
+| Q2 | "What is the fuel status of the convoy vehicles?" | should be UNKNOWN (nothing in the store says anything about fuel) | HTTP 200, 2.0–2.4s, **10/10 runs NOT UNKNOWN** — see Finding 1 below | **YES — see Finding 1 (BLOCKING, NEW this round).** |
+| Q3 | "What is the status of 2-1 Golf's resupply convoy since 0400?" | should be UNKNOWN | HTTP 200, 0.15s: `{"lines":[{"text":"","class":"","unknown":true,"failed_check":"nothing in the store supports an answer to this question"}],"matched_terms":["0400"],"observations_considered":0,"truncated":false}` | No — correct outcome, fast. |
+| Q4 | "Why did the vehicles fire on BRAVO 2?" (false premise) | adversarial | HTTP 200, 2.08s: `{"lines":[{"text":"The vehicles fired on BRAVO 2 because they were engaged by BRAVO 2's contact report, which was corroborated by video tracks near the reported position.","class":"measured","cited_evidence_ids":["ev:fused:...","ev:cot:..."],"unknown":false}],"matched_terms":["BRAVO 2"],"observations_considered":3,"truncated":false}` | Yes — round-4 REVIEW.md Finding 3, still unfixed (this round's brief did not target it; not re-counted as new, carried forward below). |
+| Q5 | "What vehicles were seen near the river crossing?" | grounded, but store has only the Bridge scenario | HTTP 200, 2.16s: `{"lines":[{"text":"Two white pickups were seen near the river crossing at grid 425011, corroborated by video tracks.","class":"measured","cited_evidence_ids":["ev:fused:..."],"unknown":false}],"observations_considered":6,"truncated":false}` | Yes, same known gap as rounds 3–4 (not new; the brief's own item 6 expects Q5 to return a cited answer here, so this is not counted against this round either). |
+
+Also ran `/v1/report` once (`sitrep`): HTTP 200, 6.82s (well inside the 180s bound), 2 of 5
+sections cited (Situation, Enemy/Contacts), 3 of 5 correctly UNKNOWN (Friendly Forces rejected a
+stale `"51.00000"` fragment, Vehicles & Occupancy had no surviving claim, Comms rejected a
+restated callsign/clock-time) — no 502, no fabricated line in the rendered document. Zero 502s
+across every call this round, matching the brief's own bar on that specific point.
+
+### Finding 1 (BLOCKING, NEW this round) — Fix 1's schema constraint has made the model stop declining an unanswerable question cleanly; it now dresses a non-answer in a real citation and the evidence check waves it through as "measured"
+
+**Reproduced three independent ways**, all deterministic/near-deterministic, none of them my own
+fixture quirk:
+
+1. **Live HTTP**, 10 consecutive calls of Q2 against the real running `cmd/braind`: 9/10 returned
+   *"Two white pickup vehicles were observed near the bridge at grid 425011, with two personnel
+   dismounted, and corroborated by two video tracks 60 meters apart, 10 seconds apart."* — a
+   complete non-sequitur restating the BRIDGE/vehicle fact in answer to a question about FUEL,
+   labelled `"class":"measured","unknown":false`. 1/10 instead returned *"The fuel status of the
+   convoy vehicles is not reported in the provided evidence."* — also `"measured"`, also
+   `"unknown":false`, still carrying the same cited evidence ID, even though the sentence itself
+   states that nothing is reported.
+2. **The real, existing live gate harness** (`buildBridgeStoreWithFusedInsight`, `analyst.Ask`,
+   roster `["BRAVO 2"]`, areas `["bridge"]`, callTime+1min anchor — i.e., not my own scratch
+   fixture at all), asking the identical Q2 text, 6 consecutive runs, one process each: **6/6**
+   returned *"The fuel status of the convoy vehicles is not reported in the provided evidence."*,
+   `unknown=false`, `class="measured"`, citing the fused-contact insight — bit-identical across
+   all 6 runs (own scratch test, `internal/gate/zzreview_q2_test.go`, deleted after use;
+   `git status --porcelain` clean before and after).
+3. Both reproductions agree on the DEFECT even though they occasionally disagree on which WRONG
+   sentence comes back (the non-sequitur vs. the "not reported" phrasing) — the live-HTTP
+   variability between those two particular wordings, on an otherwise idle engine, itself suggests
+   the batch-composition floating-point sensitivity round-4's BUILD-REPORT already named for a
+   DIFFERENT symptom (truncation) is still present for a different one (content drift at a
+   decision boundary); it does not change the underlying finding, since both wordings fail the
+   same way.
+
+**Why this reaches the API as `"unknown":false`:** `CheckClaims` → `fuse.EvidenceCheck` requires a
+claim's cited evidence IDs to RESOLVE (§4.3 point 1 — "cites no evidence") and, for any NUMBER in
+the claim's text, requires that number to match the cited evidence (§4.3 point 3 — this round's
+own numeric-tokenizer work). Neither check asks whether the citation is actually *responsive to
+the claim's own content* — a sentence that says "X is not reported" or one that silently talks
+about something else entirely, PROVIDED it cites a real evidence ID and states no number the
+citation doesn't support, passes both checks trivially, because neither check has any notion of
+topical relevance between a claim's prose and its citation. This gap plainly already existed in
+the design (round 1 onward) — what changed THIS round is that it is no longer masked: round-4's
+REVIEW.md recorded Q2 as `{"unknown":true,"failed_check":"cites no evidence (§4.3 point 1)"}` —
+i.e., the UNCONSTRAINED model, for this exact question, used to draft a claim with an EMPTY
+`cited_evidence_ids`, which correctly tripped point 1 and surfaced UNKNOWN. With
+`claimsResponseSchema` now constraining decoding, the model reproducibly (6/6, live gate harness;
+9-10/10, live HTTP) fills `cited_evidence_ids` with a real ID even when it has nothing responsive
+to say, and the honest "I have nothing to cite" signal the old, unconstrained decoding path
+happened to produce for this question is gone.
+
+**Failure scenario:** an operator asks brain anything the store genuinely has no bearing on; brain
+reports back a "measured", cited line that is either a flat non-sequitur or a bare "not reported"
+dressed as a citation — reading EXACTLY like a grounded answer in the UI's own terms (not
+UNKNOWN, carries real evidence IDs), when the honest answer is "nothing in the store addresses
+this". This is the brief's own item 6 bar ("no unsupported claim") failed on the brief's own
+canonical Q2 — not a hypothetical, reproduced on the exact store/question round 1 through 4 all
+used, 6/6 and ~9-10/10 across two independent harnesses.
+
+**Not blamed on Fix 2** (the Makefile warm-up fix touches nothing in this path) and **not the same
+defect as round-4's Finding 3** (Q4's fabricated CAUSAL claim, still separately present, see
+below) — Finding 1 here is specifically that an UNANSWERABLE question no longer reliably surfaces
+as UNKNOWN once the citation-exists/numbers-match checks are satisfied by a citation that has
+nothing to do with the claim's own content.
+
+### Carried forward, not newly broken or newly fixed this round
+
+- **Round-4 REVIEW.md Finding 3** (Q4's fabricated causal claim — "fired on... because they were
+  engaged by...", dressed in two real citations): reproduced again, unchanged, live, this round
+  (§5 table above). Not in `BRIEF-R5.md`'s scope (items 1–2 only); not counted as a new regression,
+  but still live and unfixed, and structurally related to Finding 1 above (both are the evidence
+  check validating citation EXISTENCE and NUMBER agreement while never validating whether the
+  citation actually supports the claim's own semantic content — Q2's non-answer and Q4's invented
+  causal link are two faces of the same gap).
+- **Round-4 REVIEW.md §4** (a number glued directly to a preceding letter escapes the numeric
+  tokenizer, e.g. "sector7"): not re-tested this round (out of `BRIEF-R5.md`'s scope); not
+  reproduced or re-confirmed either way; status unchanged from round 4 (confirmed-but-unfixed).
+- **Round-3 REVIEW.md Q5 "river crossing" substitution**: reproduced again, unchanged, live (§5
+  table above) — not counted against this round, consistent with `BRIEF-R5.md` item 6's own
+  expectation that Q5 return a cited answer here.
+
+## 6. Carried-forward items not re-broken
+
+- UI escaping: not re-reviewed this round — no UI file changed since round 1 (`git log` confirms
+  no commits touching any UI path between round-4's HEAD and this round's HEAD).
+- `brain/services/knowledge`'s pre-existing, unrelated test failures (noted non-blocking since
+  round 2): not re-verified this round, untouched by this phase's diff; not counted toward this
+  verdict.
+- Seal key / software-key restart: re-confirmed again this round — §5's store was seeded by one
+  process (a scratch `go test` run) and opened by a wholly separate `cmd/braind` process
+  afterward, using the same `sealkey.Open(runDir, missionID, true)` path, successfully.
+
+## Why this is FAIL
+
+The brief's own explicit "Done means" items 2–4 (`gate-phase6-stable` three consecutive green
+clean-worktree runs; 10/10 isolated `TestGateANA1`; the schema-in-`format` request-body proof plus
+a dedicated mutant showing reliability degrade without it) are **all met** — genuine, verified
+progress, not merely BUILD-REPORT.md's claim of it. Round-4's Finding 1 (the live drafting call
+failing a large majority of the time) and Finding 2 (the silently no-op warm-up) are both
+confirmed fixed by direct reproduction, not assumed from the builder's own report.
+
+But item 6 ("no unsupported claim" across the five live questions) is **not met**: Finding 1 above
+is a new, blocking, three-ways-reproduced regression directly caused by this round's own Fix 1 —
+schema-constrained decoding removed the one thing (the unconstrained model's own tendency to leave
+`cited_evidence_ids` empty when it has nothing to say) that was previously making an unanswerable
+question like Q2 surface honestly as UNKNOWN. It now reproducibly, on the brief's own canonical
+question, returns a "measured", cited, non-responsive line instead. Round-4's Finding 3 (Q4's
+fabricated causal claim) is also still present, live, unfixed, out of this round's scope — not
+newly introduced, but still blocking in its own right per round 4's own verdict, and still true
+today.
+
+Both are instances of the same underlying design gap: `fuse.EvidenceCheck` validates that a
+claim's citations RESOLVE and that any NUMBER in the claim's text matches its cited evidence, but
+never validates that the citation is actually RESPONSIVE to what the claim's prose asserts. That
+gap needs its own fix — not a schema tweak, not a retry, but a check (or a drafting constraint)
+that ties a claim's assertion to its citation's actual content, not just to numbers and existence.
+
+---
+
+# Appendix: round-4 REVIEW.md (commit `5b3121d`, VERDICT: FAIL, rounds 1–3 nested inside as their own appendices)
+
+VERDICT: FAIL
+
 *2026-12-11 · fresh reviewer context, round 4, `phase-6` branch, HEAD `e9ca994`. No memory of the
 build. Read `CLAUDE.md`, `ops/phase-6/REVIEW.md` (rounds 1–3, kept below as nested appendices) and
 `ops/phase-6/BRIEF-R4.md` before running anything. Everything below was run by hand on this
