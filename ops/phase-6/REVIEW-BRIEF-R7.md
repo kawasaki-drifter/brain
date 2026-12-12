@@ -18,3 +18,5 @@ background agents or tasks; commit your review before you finish.*
 
 Replace `ops/phase-6/REVIEW.md` (earlier rounds as appendices), first line exactly `VERDICT: PASS` or
 `VERDICT: FAIL`. No product code changes. Commit. Stop.
+
+**Note (adjudicator, 16:10):** the first round-7 review attempt was lost: it put the gate run in the background and scheduled a wake-up, and the session ended with no review written. Run every command in the foreground with an explicit timeout, never schedule wake-ups, and write and commit REVIEW.md before you finish, even if some step could not be completed (say which).
