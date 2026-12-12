@@ -300,16 +300,53 @@ func contentCheckResult(ok bool, reason string) fuse.CheckResult {
 // fixture — narrowing it the way the numeric injection guard does would refuse Q1's own correct,
 // fully-grounded answer, not just an adversarial one (see guardLexicalSupport's own doc comment
 // for the residual this leaves open).
+//
+// An insight (obs.LaneInsight) is expanded ONE level further, into whatever IT itself cites.
+// draftSystemPrompt explicitly tells the model that citing a fused/computed insight directly
+// stands in for the raw observations underneath it ("its own rendered text already contains the
+// exact words ... citing the raw observations too, alongside it, is fine; just do not cite ONLY
+// the raw observations"). Measured live building this guard (BUILD-REPORT.md "Round 6"): the
+// model reliably (8/8) cites ONLY the fused_contact insight for the Bridge scenario's canonical
+// question, and the insight's own rendered Text never restates every descriptive word the raw
+// transcript it was built from does ("white", "dismounted" are in the transcript's free text,
+// not in fuse's own entityText rendering) — without this expansion, a claim that is entirely true
+// and grounded in exactly what the insight cites would be refused for citing the insight the way
+// the system prompt itself instructs. seen guards against a cycle (none exist in this phase's own
+// insight kinds, but an insight is store-authored content, not a compile-time-closed type).
 func citedEvidenceText(ctx context.Context, store *obs.Store, ids []string) (string, error) {
 	var b strings.Builder
-	for _, id := range ids {
+	seen := map[string]bool{}
+	var collect func(id string) error
+	collect = func(id string) error {
+		if seen[id] {
+			return nil
+		}
+		seen[id] = true
 		cited, err := store.ByEvidenceID(ctx, id)
 		if err != nil {
-			return "", err
+			return err
 		}
 		for _, o := range cited {
 			b.Write(o.Payload)
 			b.WriteByte('\n')
+			if o.Lane != obs.LaneInsight {
+				continue
+			}
+			var p obs.InsightPayload
+			if json.Unmarshal(o.Payload, &p) != nil {
+				continue
+			}
+			for _, sub := range p.CitedEvidenceIDs {
+				if err := collect(sub); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	for _, id := range ids {
+		if err := collect(id); err != nil {
+			return "", err
 		}
 	}
 	return b.String(), nil
