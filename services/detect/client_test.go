@@ -102,3 +102,44 @@ func TestClient_WrongDigestRefused(t *testing.T) {
 		t.Fatal("expected a digest-mismatch error, got nil")
 	}
 }
+
+// finetunedArtifactPaths mirrors testArtifactPaths exactly, for phase-7's fine-tuned AU-AIR
+// detector (ops/phase-7/BUILD-REPORT.md "Step 5") — a separate helper, not a parameter on
+// testArtifactPaths, so the baseline model's own gate coverage above is never silently pointed
+// at the wrong artifact by a future edit.
+func finetunedArtifactPaths(t *testing.T) (ortLib, model, labels string) {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ortLib = filepath.Join(home, ".brain", "models", "libonnxruntime.1.29.0.dylib")
+	model = filepath.Join(home, ".brain", "models", "rfdetr-nano-auair-finetuned.onnx")
+	labels = filepath.Join(home, ".brain", "models", "rfdetr-nano-auair-finetuned-labels.json")
+	for _, p := range []string{ortLib, model, labels} {
+		if _, err := os.Stat(p); err != nil {
+			t.Skipf("fine-tuned detector artifact not present at %s (ops/phase-7/BUILD-REPORT.md 'Step 5'): %v", p, err)
+		}
+	}
+	return ortLib, model, labels
+}
+
+// TestClient_FineTunedModel_DigestPinnedAndFailsClosed is G-DET-1's "digest-pinned and fails
+// closed" half, against the SPECIFIC fine-tuned AU-AIR model phase 7 pins through the magazine
+// (the generic coverage above already proves the mechanism for the baseline model; this proves
+// it holds for this artifact too, not just in the abstract).
+func TestClient_FineTunedModel_DigestPinnedAndFailsClosed(t *testing.T) {
+	ortLib, model, labels := finetunedArtifactPaths(t)
+	bin := buildRFDETRHelper(t)
+	correctDigest := sha256File(t, model)
+
+	c, err := NewClient(bin, Pinned{Path: ortLib, SHA256: sha256File(t, ortLib)}, Pinned{Path: model, SHA256: correctDigest}, "rfdetr-nano-auair-finetuned", labels)
+	if err != nil {
+		t.Fatalf("NewClient with the correct digest: %v", err)
+	}
+	c.Close()
+
+	if _, err := NewClient(bin, Pinned{Path: ortLib, SHA256: sha256File(t, ortLib)}, Pinned{Path: model, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}, "rfdetr-nano-auair-finetuned", labels); err == nil {
+		t.Fatal("G-DET-1 FAIL: a wrong digest against the fine-tuned model was NOT refused")
+	}
+}
