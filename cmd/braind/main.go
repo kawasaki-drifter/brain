@@ -182,7 +182,10 @@ func main() {
 		go runFuseEngine(ctx, engine, store, time.Duration(cfg.Fuse.ScanIntervalSeconds*float64(time.Second)))
 	}
 
-	analystClient := buildAnalystClient(cfg)
+	analystClient, closeEntailer := buildAnalystClient(cfg)
+	if closeEntailer != nil {
+		defer closeEntailer()
+	}
 	var areaNames []string
 	for _, a := range cfg.Fuse.Areas {
 		areaNames = append(areaNames, a.Name)
@@ -330,9 +333,20 @@ func buildFuseEngine(cfg Config, roster *voice.Roster) *fuse.Engine {
 // handleReport answer 503, never a fatal boot error — the rest of brain is useful without an
 // analyst). A wrong-digest pin refuses construction (G-ANA-7) and is logged, not fatal to boot,
 // the same posture a bad VLM endpoint already takes.
-func buildAnalystClient(cfg Config) *analyst.Client {
+//
+// Round-7 Fix 2 (ops/phase-6/BRIEF-R7.md): also activates the claim-support veto's NLI
+// entailer from the SAME loadout, before the analyst client is handed back — fails CLOSED
+// (brief: "pin it through the loadout path (fails closed)"): without a verified entailer,
+// checkEntailment refuses every claim (analyst.go's own doc comment), so serving /v1/ask or
+// /v1/report in that state would silently degrade to "every question comes back UNKNOWN" rather
+// than loudly refusing to serve at all — the SAME "log and disable the feature, never a fatal
+// boot error" posture this function already takes for a bad analyst-model digest, applied here to
+// the entailer instead of to the analyst model. closeEntailer is returned so main can release the
+// out-of-process specialist on shutdown; it is a no-op (nil) when the entailer never activated.
+func buildAnalystClient(cfg Config) (*analyst.Client, func() error) {
 	model, digest := cfg.Analyst.Model, cfg.Analyst.Digest
-	if loadoutPath := inference.ResolveLoadoutPath(); loadoutPath != "" {
+	loadoutPath := inference.ResolveLoadoutPath()
+	if loadoutPath != "" {
 		if a, err := inference.LoadAnalystArtifact(loadoutPath); err != nil {
 			log.Fatalf("braind: analyst: loadout %q: %v", loadoutPath, err)
 		} else if a != nil {
@@ -341,14 +355,26 @@ func buildAnalystClient(cfg Config) *analyst.Client {
 		}
 	}
 	if model == "" {
-		return nil
+		return nil, nil
 	}
 	c, err := analyst.New(cfg.Analyst.Endpoint, model, digest)
 	if err != nil {
 		log.Printf("braind: analyst: client: %v (/v1/ask and /v1/report disabled)", err)
-		return nil
+		return nil, nil
 	}
-	return c
+
+	closeEntailer, ok, err := analyst.ActivateEntailer(loadoutPath)
+	if err != nil {
+		log.Printf("braind: analyst: entailer: %v (/v1/ask and /v1/report disabled — fails closed, round-7 Fix 2)", err)
+		return nil, nil
+	}
+	if !ok {
+		log.Printf("braind: analyst: loadout %q has no entail block — /v1/ask and /v1/report disabled "+
+			"(the claim-support veto requires the NLI entailer, round-7 Fix 2; it is not provisioned)", loadoutPath)
+		return nil, nil
+	}
+	log.Printf("braind: analyst: NLI entailer activated via loadout %q", loadoutPath)
+	return c, closeEntailer
 }
 
 // runFuseEngine re-scans the store on a fixed interval until ctx is cancelled — the fusion
