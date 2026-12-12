@@ -84,16 +84,26 @@ func QuestionFocus(question string) (focus string, has bool) {
 	return "", false
 }
 
-// FocusUnsupported reports whether contextBlock addresses focus at all, via the SAME
-// supportedInStore lexical-veto-then-NLI-confirms check premise.go's clause check uses (see its
-// own doc comment for why a lexical miss is never rescued by the entailer here). A focus with no
-// content word of its own (e.g. extraction landed on pure stopwords) has nothing for this check to
-// evaluate and is left to the existing answer-side guards.
+// FocusUnsupported reports whether contextBlock addresses focus at all: lexicalThenEntail
+// (premise.go), with guardLexicalSupport's own hard veto run against focus verbatim (it already
+// extracts focus's content words internally, so a stray captured auxiliary/article is harmless
+// there), but the NLI confirmatory step run against a CLEAN hypothesis sentence built from focus's
+// content words instead of focus itself — premise.go's own doc comment on lexicalThenEntail
+// explains why: QuestionFocus's capped extraction can land on a fragment ("pickups did the") that
+// is not a sentence, and handing a non-sentence to the entailer as its hypothesis is a different,
+// nonsensical question, not a looser version of the same one. The brief's own worked example
+// builds exactly this kind of sentence ("the vehicles' fuel status is reported"); "<content words>
+// is reported" is this function's own deterministic version of the same construction.
+//
+// A focus with no content word of its own (e.g. extraction landed on pure stopwords) has nothing
+// for this check to evaluate and is left to the existing answer-side guards.
 func FocusUnsupported(ctx context.Context, focus, contextBlock string) (unsupported bool, reason string) {
-	if len(contentWords(focus)) == 0 {
+	words := contentWords(focus)
+	if len(words) == 0 {
 		return false, ""
 	}
-	if supportedInStore(ctx, focus, contextBlock) {
+	hypothesis := strings.Join(words, " ") + " is reported"
+	if lexicalThenEntail(ctx, focus, hypothesis, contextBlock) {
 		return false, ""
 	}
 	return true, fmt.Sprintf("nothing in the store addresses %s (round-8 question-focus check)", focus)

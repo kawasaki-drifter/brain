@@ -182,7 +182,25 @@ func ClausePresuppositions(question string) []string {
 // here; the entailer's role is to catch a coincidental lexical pass that is not REALLY asserted
 // together in the store (round 7's own original rationale), not to launder a lexical miss.
 func supportedInStore(ctx context.Context, phrase, contextBlock string) bool {
-	if ok, _ := guardLexicalSupport(phrase, contextBlock); !ok {
+	return lexicalThenEntail(ctx, phrase, phrase, contextBlock)
+}
+
+// lexicalThenEntail is supportedInStore's own mechanics, split out so a caller can hand the NLI
+// confirmatory step a DIFFERENT string than the one guardLexicalSupport checks. ClausePresuppositions'
+// own premises are already coherent clauses ("the vehicles fired", "did BRAVO 2 open fire on the
+// vehicles"), so supportedInStore above uses the same phrase for both. FocusUnsupported (focus.go)
+// cannot: QuestionFocus's own capped extraction can land on a grammatical fragment that happens to
+// include a stray auxiliary/article word (howManyMuchRe's own doc comment: "How many pickups did
+// the video confirm?" caps at "pickups did the") — guardLexicalSupport is unaffected (it already
+// extracts CONTENT words internally, so "did"/"the" are dropped before comparison either way), but
+// handing that same ungrammatical fragment to the NLI model AS THE HYPOTHESIS is a different
+// question than "is pickup supported" — measured directly building round 8: the real cross-encoder
+// found no entailment for "pickups did the" against ANY line, lexical pass or not, simply because
+// it is not a sentence. FocusUnsupported instead builds a clean hypothesis from focus's own content
+// words (the brief's own worked example: "the vehicles' fuel status is reported" — a SENTENCE, not
+// the bare raw focus phrase).
+func lexicalThenEntail(ctx context.Context, lexicalPhrase, nliHypothesis, contextBlock string) bool {
+	if ok, _ := guardLexicalSupport(lexicalPhrase, contextBlock); !ok {
 		return false
 	}
 	if entailer == nil {
@@ -194,7 +212,7 @@ func supportedInStore(ctx context.Context, phrase, contextBlock string) bool {
 	}
 	sawResult := false
 	for _, line := range lines {
-		label, prob, err := entailer.Entails(ctx, line, phrase)
+		label, prob, err := entailer.Entails(ctx, line, nliHypothesis)
 		if err != nil {
 			continue
 		}
