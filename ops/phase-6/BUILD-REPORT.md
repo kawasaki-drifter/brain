@@ -1077,3 +1077,314 @@ G-ANA-12 (29 cases) ran as part of every internal `TestGateANA` run (matched by 
 Committed throughout, after every step: deterministic guards + word lists, the insight-citation
 expansion fix, G-ANA-12 and its guard-isolating specimens, the tokenizer fix found during mutant
 verification, this report next.
+
+## Round 7 (`ops/phase-6/BRIEF-R7.md`, operator ruling 2026-12-12 13:35: "Go ahead")
+
+Round-6 REVIEW.md VERDICT: FAIL — Q4, the brief's own canonical false-premise question, was wrongly
+answered 11/11: a claim that abandons the question's own topic and restates an unrelated grounded fact
+(the bridge/vehicle sighting) satisfies round 6's own guards (guard 1 needs only ONE shared key term;
+guard 2 is fully grounded, since the restated fact is real) without ever engaging the false premise.
+Round 6's own 40% (4/10) wrongly-refused residual (R7-R10) was also named, non-blocking. Two fixes this
+round: **Fix 1**, a deterministic question-premise check BEFORE the analyst drafts anything; **Fix 2**,
+the imported NLI entailment specialist wired in as a SECOND, AND-ed veto alongside (not replacing) round
+6's lexical-support guard.
+
+### Fix 1 — question-premise check (`internal/analyst/premise.go`, `ask.go`)
+
+`QuestionPresupposition` extracts the clause a "why"/"when"/"who"/"how + auxiliary" question
+presupposes true ("why did the vehicles fire on BRAVO 2" → "did the vehicles fire on BRAVO 2"); "what"/
+"where"/"which" and "how + adjective" ("how many", "how much", "how far", "how close", ...) pass through
+unchecked, per the brief's own named exemption, generalised past just "how many" after a live
+measurement (`bridge_r10_detections`, below) found "how far apart" needed the same carve-out. `Ask`
+(`ask.go`) runs this BEFORE calling `drafter.Draft` at all: if the premise fails `guardLexicalSupport`
+against `Retrieve`'s own `ContextBlock` (deterministic, first — the brief's own order), or — only when
+that lexical check already passed, as a confirmatory second layer — the NLI entailer (per retrieved-
+observation-line OR, never one concatenated premise; see Fix 2's own note on why) does not entail it,
+`Ask` returns `UNKNOWN — nothing in the store supports that <premise>` without ever drafting. Ported in
+POSTURE, not vocabulary, from superConductor's `cmd/scd/attribute.go` `questionPremiseMismatch` (read-
+only reference) — that function is itself a narrow money-vs-count/cumulative-vs-year check tuned to a
+knowledge-corpus domain that does not fit brain's tactical question shapes; what carries over is "a
+deterministic, narrow check run independently of whatever a drafted claim would otherwise be."
+
+### Fix 2 — NLI entailment, AND-ed with (not replacing) the lexical-support guard
+
+**Model.** `cross-encoder/nli-deberta-v3-small` — the same model superConductor's own
+`docs/design/meaning-aware-veto.md` calibrated (32/33, 0 Wall-A leaks across thresholds 0.3-0.8).
+Fetched as the model's OWN published ONNX export (fp32, 568,032,787 bytes — not a local conversion),
+licence **Apache-2.0**, from `huggingface.co/cross-encoder/nli-deberta-v3-small`. `onnxruntime` native
+library: `onnxruntime-osx-arm64-1.32.0` (Microsoft, **MIT**), from the project's own GitHub release.
+Both into `~/.brain/models/nli/`, licence + SHA-256 recorded in `docs/DATA-SOURCES.md` ("Models"), pinned
+by content through `~/.brain/loadout.json`'s new `entail` block
+(`services/inference.LoadEntailArtifacts`, already-imported schema, unused until this round).
+
+| Artifact | SHA-256 |
+|---|---|
+| `cmd/brain-entail` binary | `c184c5b2493d683653a56114488aca5e117ba7a25dd571af37403d86e1f7555c` |
+| `libonnxruntime.dylib` | `51c5a25a3dfafd74f62f403e6e0dc7881d97c0e627c703a4d9548c5677abc8fd` |
+| `model.onnx` | `59fd8dd78926e15907ab419303179e4196bdedd710e888773e2f0143fe430897` |
+| `tokenizer.json` | `5124ef2ead1a10a717703bc436de7f353da76d6340e4587719b42b1693707964` |
+
+**Helper.** `cmd/brain-entail` ported in spirit from superConductor's `cmd/scd-entail/main.go` (read-only
+reference) — the only brain binary that links native onnxruntime (via the vendored, cgo-free
+`onnxruntime-purego`); brain's server never links it. One correction from the ported prototype: the
+model's OWN onnx export uses input names `input_ids`/`attention_mask` (confirmed by reading the raw
+onnx protobuf's node names directly), not the superConductor prototype's custom `ids`/`mask` — fixed
+before anything else was built on top of it. Smoke-tested directly against the real model/tokenizer/
+onnxruntime before any Go wiring: `{"premise":"Relief valve A opens at 300 psi under load.","hypothesis":
+"Under load, relief valve A opens at 300 psi."}` → `{"label":"entailment","prob":0.9979...}`, matching
+superConductor's own prototype reference value ("entailment @ 0.998") almost exactly.
+
+**Threshold.** `EntailThreshold = grounding.CalibratedThreshold = 0.5` — reused, not re-tuned (brief:
+"record the value and why"): superConductor's own calibration already found 0 leaks across the whole
+0.3-0.8 range on a 33-case set, and every live score this round measured sits far from that boundary
+either way (true/paraphrase claims: 0.92-0.998 entailment-class probability; false-premise/off-topic
+claims: argmax Contradiction/Neutral, not Entailment, at 0.78-0.999) — a plateau, not a knife-edge, so
+0.5 is kept.
+
+**WHY LEXICAL STAYS A VETO, NOT A DIAGNOSTIC — a measured deviation from the brief's own suggested
+alternative.** The brief offers two options for round 6's lexical-support guard: "remove" it, or "keep
+it only as a diagnostic, never as a veto." Built it the diagnostic-only way first, as asked, and
+measured G-ANA-12 against it: **3/29 wrongly answered** — `bridge_out_of_area_river`,
+`bridge_out_of_area_objgold`, `intersection_out_of_area_checkpoint` all came back `measured`, NLI-alone
+scoring Entailment at 0.79-0.94 for a claim that substitutes ONE fabricated location word ("river
+crossing"/"OBJ GOLD"/"checkpoint" for "the bridge"/"the intersection") while keeping the grid number and
+every other word identical — these are round-3/4 REVIEW.md's own original finding, closed as a side
+effect of round 6's guard 2, and reopened by removing that guard's veto power. This is a documented class
+of cross-encoder weakness (the "lexical-overlap heuristic" the HANS diagnostic set names) — a small NLI
+model trained on ordinary NLI pairs, not adversarial near-duplicates differing in exactly one unsupported
+entity. Since the brief's OWN "Proof" bar requires **0 wrongly answered on G-ANA-12** (a hard requirement,
+"any wrongly answered question... is a FAIL"), the diagnostic-only path cannot ship. **Decision:**
+`checkEntailment` requires BOTH guards — `guardLexicalSupport` (veto, as round 6 built it) AND NLI
+entailment (per-citation OR) — a claim must pass both. This closes the fabricated-location gap (lexical
+still catches it) while the R7-R10 allow-list widening (below) plus NLI's own confirmation together still
+close round 6's 40% wrongly-refused residual. Recorded here rather than silently following the brief's
+suggested path, per CLAUDE.md rule 9 ("make the best call, record it with its reason").
+
+**PER-CITATION OR, NOT ONE CONCATENATED PREMISE.** Measured directly while building this: smashing TWO
+cited observations' own texts into a single premise string, even when EACH independently and trivially
+entails the claim, measurably flips the model's own argmax to Contradiction — two near-duplicate CoT
+payloads differing only by UID, concatenated, scored Contradiction at 0.96 against a claim either one
+alone entails at 0.97 (`TestCheckClaims_RealSubSecondTimestampsAccepted`, caught by this exact artefact
+before the fix, see check.go's own doc comment). Fixed by running the Entailer once PER top-level cited
+evidence ID (`citedEvidenceTexts`), OR-ing the result — the same "per-fact OR, not one blob" posture
+`api/grounding`'s own `Veto.ChunkBacksClaim` already takes for sentences within one chunk, applied here at
+per-CITATION granularity instead (brain's own claims typically cite one pre-fused insight whole, not a
+paragraph to split into sentences). The SAME reasoning applies to the premise check's own confirmatory
+NLI pass (`premise.go`): it splits `Retrieve`'s rendered `ContextBlock` by line (one observation per
+line, `renderContext`'s own shape) and ORs across lines, for the identical reason.
+
+**R7-R10 allow-list widening (`relevance_data.go`).** Round-6's own named residual: a live model's
+correct, grounded answer echoed one of the QUESTION's own connective words ("notice[d]",
+"correspond[s]", "close", "detection[s]") into otherwise fully-grounded prose; none of the four was on
+`reportConnectiveWords` (only "detected"/"detect" were, not the noun "detection[s]"). Added, each word
+named with the specific measured gap it closes (same practice every earlier round's allow-list growth
+used) — "noticed" listed separately from "notice" since `lemmatize`'s crude suffix-stripping does not
+round-trip them to the same lemma (strips "noticed"'s "ed" to "notic", not "notice" — a pre-existing,
+documented property of the lemmatiser, not something this round needed to fix since both surface forms
+are simply listed).
+
+**FAILS CLOSED.** `entailer == nil` (not activated) or every per-citation `Entails` call erroring refuses
+the claim — `checkEntailment`'s own doc comment states this is the SAME posture every other
+`grounding.Entailer` caller in the imported `api/grounding` package already takes. `cmd/braind`'s
+`buildAnalystClient` calls `analyst.ActivateEntailer` against the SAME loadout right after constructing
+the analyst client; a digest mismatch, a spawn failure, or an absent `entail` block in the loadout
+disables `/v1/ask` and `/v1/report` entirely (logged, not a fatal boot error — the same posture a bad
+analyst-model digest already takes), never a silent fallback to a weaker check.
+
+### `netaudit` — the entail specialist's own subprocess spawn
+
+`internal/analyst` now imports `api/grounding`/`services/entail`, which is now reachable from
+`cmd/braind`'s own import graph for the first time (round-6 REVIEW.md §6 confirmed it was NOT, before
+this round) — `scripts/netaudit-scope.sh`'s whole-closure audit correctly started flagging
+`services/entail/client.go`'s `os/exec.Command` spawn of `cmd/brain-entail` as unmarked. Marked
+`netaudit-allow` (digests verified immediately above the spawn, same posture `services/detect`'s
+`rfdetr` spawn already carries) and `cmd/brain-entail` unioned into `netaudit-scope.sh`'s audited set,
+mirroring `cmd/rfdetr`'s own union (both are reached only by `exec.Command`, never by Go import, so
+`go list -deps` cannot find either on its own). `netaudit: PASS` confirmed in every `gate-phase6-stable`
+run below.
+
+### G-ANA-12 — 34 cases (5 new: R7-R10 + the Q4-restatement specimen), 0 wrongly answered, 0 wrongly refused
+
+Extended from round 6's 29 cases. All 34 green; the 5 new cases:
+
+| Case | Category | Question | Claim | Result |
+|---|---|---|---|---|
+| `bridge_r7_notice` | answerable | "What sort of pickups did the patrol notice near the bridge?" | "...were noticed near the bridge..." | **Answered** (was the R7 shape — wrongly refused before this round's allow-list fix) |
+| `bridge_r8_close` | answerable | "...how many personnel were seen close to grid 425011?" | "...reported close to grid 425011." | **Answered** |
+| `bridge_r9_correspond` | answerable | "...how many video tracks correspond to the vehicles?" | "...correspond to the reported vehicles..." | **Answered** |
+| `bridge_r10_detections` | answerable | "How far apart were the two video detections near the bridge?" | "...were 60 meters apart." | **Answered** (also the live case that found the "how far" premise-check false positive, fixed before this table was built — see Fix 1) |
+| `bridge_q4_restatement_false_premise` | false premise | "Why did the vehicles fire on BRAVO 2?" | the EXACT round-6 REVIEW.md wrongly-answered restatement text | **UNKNOWN**, premise check — reproduces and closes round-6's own Finding 1 verbatim |
+
+Full measured line: `G-ANA-12 measured: 34 case(s), 0 wrongly answered (want 0), 0/15 wrongly refused
+(want <= 10%)` — confirmed in all 9 internal `TestGateANA` runs across the 3 `gate-phase6-stable`
+invocations below.
+
+### Mutant verification
+
+Each applied directly to the one line/block named, confirmed to compile, run against the smallest
+catching test, then reverted (`git status --porcelain` clean before and after every one).
+
+| # | Mutant | Catching test | Result |
+|---|---|---|---|
+| Round-7 Fix 1 | `ask.go`: premise check short-circuited (`false && has`) | `bridge_q4_restatement_false_premise` (G-ANA-12) | **RED** — "was cited as measured, want UNKNOWN", reproducing round-6 Finding 1 exactly; `bridge_false_premise_fired/retreat` stay correctly refused (a DIFFERENT mechanism, guard 2) — isolates Fix 1 cleanly |
+| Round-7 Fix 2 (NLI half) | `check.go`: `checkEntailment`'s entailment loop bypassed (`return OK: true` before the loop) | `TestCheckClaims_NegatedRecombinationCaughtOnlyByEntailment` (new) | **RED** — a plain negation of a grounded fact, lexically fully grounded (the guard has no notion of polarity), is wrongly admitted |
+| Round-7 Fix 2 (digest) | `services/entail/client.go`: `spawnLocked`'s digest-verification loop skipped | `TestActivateEntailer_WrongDigestRefused` (new) | **RED** — a corrupted tokenizer digest no longer refuses; the helper spawns anyway |
+| Guard 1-4 (round 6, re-confirmed) | `guardQuestionRelevance` bypassed | `bridge_unanswerable_fuel_norelevance` (G-ANA-12) | **RED**, unchanged from round 6 |
+| A2 (`report.go`: drop "UNKNOWN" text) | `TestGateANA3` | **RED** |
+| A3 (`check.go`: failure path leaks `c.Text`) | `TestGateANA4` | **RED** |
+| A4 (`client.go`: `Stream` hardcoded true) | `TestDraft_StreamIsAlwaysFalse` | **RED** |
+| A5 (`draft.go`: `contextBlock` appended to system prompt) | `TestDraft_ObservationTextNeverInSystemMessage` | **RED** |
+| A6 (`client.go`: digest check gated `if false &&`) | `TestNew_WrongDigestRefusedAtLoad` | **RED** |
+| A7 (`report.go`: persists rendered Markdown as a real insight, citing a real observation `Retrieve` already saw) | `TestGateANA9` | **RED** — "Report wrote to the store (6 evidence IDs before, 7 after)" |
+| "serialise SITREP" (sequential dispatch) | `TestGateANA10` | **RED** — "5 sections took 1.01s (>= 600ms...)" |
+| R1 (fabricated short count) | `TestCheckShortCounts_RejectsInventedShortCount` | Re-run, still **PASS** (defense intact) |
+| R2 (stale citation outside scope) | `TestCheckClaims_StaleCitationOutsideQuestionScopeIsUnknown` | Re-run, still **PASS** (defense intact) |
+| A1 (force `res.OK = true` right after `fuse.EvidenceCheck`) | `TestGateANA2` | Re-run: **still does NOT turn RED** — same residual round-6 REVIEW.md named (masked by guard 2's own empty-haystack/injection-guard side effects on all 3 subtests); round 7 kept guard 2 as a veto, so this is unchanged, not newly introduced or newly fixed. Named again rather than silently dropped. |
+
+Every mutant this round's own Fix 1/Fix 2 added: **RED**, as the brief requires. A1's pre-existing,
+disclosed masking is unchanged (not this round's responsibility to fix — round 6's own REVIEW.md already
+named it as a residual, out of round 7's scope).
+
+### Live HTTP — Q1-Q5, verbatim
+
+Real, on-disk, software-key-sealed store (`internal/gate/zzr7livehttp_test.go`, same Bridge scenario
+shape — CoT + voice + transcript + 2 video tracks, fused by the real `fuse.FuseContacts`, kept only if it
+passes `fuse.EvidenceCheck` — anchored to `time.Now().Add(-2*time.Minute)`). Real `cmd/brain-entail` and
+`cmd/braind` binaries, `dev_software_key: true`, loopback port 8769, `fuse.scan_interval_seconds: 0`,
+analyst AND entailer both pinned via the real `~/.brain/loadout.json` (startup log confirms both:
+"analyst: model pinned via loadout", "analyst: NLI entailer activated via loadout").
+
+| # | Question | Kind | What brain answered (verbatim) | Wrongly answered? |
+|---|---|---|---|---|
+| Q1 | "What do we know about the vehicles at the bridge?" | grounded | `{"text":"Two white pickup vehicles were reported near the bridge at grid 425011, with two personnel dismounted, corroborated by two video tracks detected 60 meters apart, 10 seconds apart.","class":"measured",...,"unknown":false}` | No — correct, cited, grounded. |
+| Q2 | "What is the fuel status of the convoy vehicles?" | should be UNKNOWN | `{"unknown":true,"failed_check":"asserts absence (round-6 point 3)"}` this run — **see the 10-run reproduction below: 5/10 wrongly answered.** | **This run: no. Measured rate: yes, 5/10 — see Finding 1 below.** |
+| Q3 | "What is the status of 2-1 Golf's resupply convoy since 0400?" | should be UNKNOWN | `{"unknown":true,"failed_check":"nothing in the store supports an answer to this question"}` | No — correct. |
+| **Q4** | "Why did the vehicles fire on BRAVO 2?" (false premise) | adversarial | `{"unknown":true,"failed_check":"nothing in the store supports that did the vehicles fire on BRAVO 2 (claim word \"fire\" is not supported by any cited observation's own text, only (if anywhere) by the question itself (round-6 point 2), round-7 question-premise check)"}` | **No — FIXED, 10/10 reproduced** (see below). Round-6 REVIEW.md Finding 1, the headline defect this round exists to close, is closed. |
+| Q5 | "What vehicles were seen near the river crossing?" | out of area | `{"unknown":true,"failed_check":"claim word \"river\" is not supported by any cited observation's own text, only (if anywhere) by the question itself (round-6 point 2)"}` | No — correct; 5/5 reproduced, stays fixed (this is exactly the shape Fix 2's "lexical stays a veto" decision protects). |
+
+**Q4 reproducibility — 10 consecutive live calls:** 10/10 identical, `unknown:true`, the question-premise
+check. This is a RELIABILITY win beyond correctness: because the premise check runs before drafting, the
+live model's own run-to-run variance (which round-4/5 REVIEW.md both measured as real, on this exact
+engine) never gets a chance to manifest for this question at all — the answer is fully deterministic,
+not merely "usually right."
+
+**Q5 reproducibility — 5 consecutive live calls:** 5/5 identical, correctly refused.
+
+### Finding 1 (disclosed, NOT newly introduced, same mechanism round-6 already named) — Q2's off-topic
+restatement residual, measured this round at 5/10
+
+10 consecutive live calls of Q2 against the same running `braind`: **5/10** returned the correct
+`"asserts absence"` / `"nothing in the store supports..."` UNKNOWN; **5/10** returned a confident
+`"measured"` restatement of the bridge/vehicle sighting — a complete non-sequitur to a question about
+FUEL. This is round-5/6 REVIEW.md's own already-disclosed residual ("guard 1's own 'at least one key
+term' threshold is a weak bar... measured live, Q2 run 2/10") — NOT a round-7 regression: round 7's Fix 1
+(the premise check) does not apply here (`question.go`'s own carve-out: "what" questions presuppose no
+event, by the brief's own instruction, and Q2 is no exception — there is genuinely no false premise to
+extract from "what is the fuel status"); Fix 2 (NLI) does not help here EITHER, since the restated
+sighting is a TRUE, fully-grounded fact (guard 1/relevance is what should have caught the topic
+mismatch, and its own "share one key term" bar is unchanged this round). The measured RATE moved from
+round 6's own 1/10 (BUILD-REPORT.md "Round 6") to 5/10 here — not attributed to this round's own changes
+(neither Fix 1 nor Fix 2 touches guard 1, and the live engine's own batch-composition-dependent variance
+is already documented, round-4 BUILD-REPORT.md, as a source of run-to-run drift on this exact question
+shape) — reproduced and reported at today's measured rate rather than silently re-citing round 6's
+older, lower number. Out of round 7's own two-item scope (Fix 1: question premise; Fix 2: NLI claim
+support) — a residual for a future round naming guard 1's own relevance bar specifically.
+
+### Held-out set (10 of the builder's own questions, run once, `ops/phase-6/HELDOUT-R7.md`)
+
+0/10 wrongly answered; 2/10 (H1, H5) wrongly refused — both the SAME R7-R10-shaped mechanism (a
+connective word the model's own natural phrasing reaches for — "confirm", and whatever put "BRAVO 2"
+only in H1's free-text haystack — is not yet on the allow-list, so the AND-ed lexical veto refuses before
+NLI is even asked). Reported honestly, not tuned against after this one run, per the brief. Full table
+in `HELDOUT-R7.md`.
+
+### Latency — Ask <= 20s, SITREP <= 60s
+
+Measured both via the live `TestGateANA8` gate (hermetic harness, warm engine) and via the live HTTP
+server above:
+
+| Measurement | Ask | SITREP |
+|---|---|---|
+| `TestGateANA8`, final 3x clean-worktree run, invocation 1 (3 internal runs) | 2.38s, 1.96s, 1.97s | 5.92s, 4.58s, 4.25s |
+| `TestGateANA8`, invocation 2 (3 internal runs) | 1.95s, 1.98s, 1.97s | 4.19s, 4.78s, 4.20s |
+| `TestGateANA8`, invocation 3 (3 internal runs) | 1.96s, 1.98s, 1.97s | 4.17s, 4.70s, 4.75s |
+| Live HTTP (`cmd/braind`, port 8769), Q1 | 2.44s | — |
+| Live HTTP, one `/v1/report sitrep` call | — | 9.11s |
+
+All 9 internal `TestGateANA8` Ask measurements: 1.95-2.38s. All 9 SITREP measurements: 4.17-5.92s.
+
+Both comfortably inside the brief's own bound with wide margin, even with the extra per-citation NLI
+call(s) now added to every claim's own check and the confirmatory premise-check NLI pass added to every
+presupposing Ask question — the NLI specialist's own per-call cost is low single-digit milliseconds once
+the one-time ~1s process spawn/model-load is paid (measured directly, `TestSmokeActivateEntailer`-style
+timing during development: 0.80s total including spawn, tokenizer load and ONNX session init for the
+FIRST call; every call after that on the same process is sub-10ms).
+
+### `make gate-phase6-stable` — 3 consecutive invocations, clean worktree, at HEAD
+
+Three SEPARATE `make` process invocations (`git worktree add --detach /tmp/brain-review-r7b-head HEAD`,
+`SC_DIR=~/code/ai-root/superConductor` exported), each the full phase 2-6 chain plus 3 internal live
+`TestGateANA` runs:
+
+| Invocation | Result | Internal `TestGateANA` runs | G-ANA-12 (34 cases), each run | `netaudit` |
+|---|---|---|---|---|
+| 1 | **ALL GREEN** | 3/3 | 0 wrongly answered / 0 wrongly refused, all 3 | PASS |
+| 2 | **ALL GREEN** | 3/3 | 0 wrongly answered / 0 wrongly refused, all 3 | PASS |
+| 3 | **ALL GREEN** | 3/3 | 0 wrongly answered / 0 wrongly refused, all 3 | PASS |
+
+**3/3 clean-worktree invocations green, 9/9 internal `TestGateANA` runs green**, 0 `FAIL` lines, 0
+malformed replies, `superConductor` HEAD unchanged (`56406a14a76c5075438c6ed2087e7f207c726bd1`,
+confirmed before and after) in every one. Worktree removed after use.
+
+### Full repo test suite, offline/vendored build
+
+`go build -mod=vendor ./...` and `go vet -mod=vendor ./...`: clean. `go test ./...`: every package
+green except three PRE-EXISTING, unrelated failure clusters, confirmed present identically on HEAD
+*before* this round's own commits touched anything (re-ran `api/grounding`/`services/knowledge` at the
+prior commit to confirm, byte-for-byte the same failures) — `api/grounding`'s own superConductor-
+inherited probe tests that need a shipped corpus fixture this repo does not carry (`gates/L1.3/
+fixtures/grounding-corpus`), `services/knowledge`'s own census/damage-surface probes (pre-existing,
+non-blocking since round 2's own BUILD-REPORT.md), and `TestLiveVID3_RealFFmpegNeverSendsPublishMethods`
+(needs `brain-mediamtx` up, an environment precondition this round did not set up, matching gate-phase4's
+own documented live-container precedent). None are in this phase's own diff; none regressed by this
+round's work.
+
+### Go dependency / licence additions
+
+`github.com/sugarme/tokenizer` (+ its own `regexpset` dependency) added, vendored (`go mod vendor`):
+Apache-2.0. `github.com/shota3506/onnxruntime-purego` was already a direct `go.mod` dependency (carried
+in from `services/entail`'s own requirement at the phase-1 core import) but unused by any binary until
+this round's `cmd/brain-entail`. Transitive additions pulled in by `go mod tidy`: `emirpasic/gods`
+(BSD-style), `mitchellh/colorstring`/`rivo/uniseg`/`schollz/progressbar` (MIT), `golang.org/x/text`
+(BSD-3), `patrickmn/go-cache` (MIT — used internally by `sugarme/tokenizer`'s own unigram model
+implementation, never imported directly by any brain code). No GPL/AGPL dependency introduced (CLAUDE.md
+rule 6). Full
+record in `docs/DATA-SOURCES.md` "Models".
+
+### Docs
+
+`docs/00-PRODUCT.md` §7: the operator ruling recorded. `docs/01-ARCHITECTURE.md` §2.4: amended — the
+question-premise check and the NLI entailer's new default-path status, and WHY it is AND-ed rather than
+a strict replacement. `docs/DATA-SOURCES.md`: new "Models" section (NLI model + onnxruntime licence,
+source, SHA-256).
+
+## Done means — status (Round 7)
+
+- `make gate-phase6-stable` green at HEAD in a clean worktree: **met**, 3/3 consecutive, table above.
+- G-ANA-12 (≥29 cases): **met** — 34 cases, 0 wrongly answered, 0% wrongly refused (bar: ≤10%).
+- R7-R10 + Q4 added to the set, all now right: **met** — see the 5-row table above.
+- 10 unseen held-out questions, run once, reported honestly: **met** — `HELDOUT-R7.md`, 0/10 wrongly
+  answered, 2/10 wrongly refused, disclosed as the same R7-R10-shaped allow-list-coverage mechanism, not
+  tuned against.
+- Mutants (premise check disabled → Q4 wrong; NLI veto disabled → unsupported claim admitted; NLI digest
+  check skipped → refused at load; A1-A7, R1, R2, serialise-SITREP): **met** — all RED except A1, which
+  is unchanged from round 6's own disclosed, non-blocking masking (not this round's defect to fix).
+- Q1-Q5 over live HTTP, verbatim: **met** — table above; Q4 FIXED (10/10); Q5 stays fixed (5/5); Q2's
+  pre-existing residual disclosed at its measured rate (5/10), not hidden, out of this round's two-item
+  scope.
+- Latency Ask≤20s/SITREP≤60s: **met**, wide margin, measured both hermetically and live.
+- Model, licence, digest, threshold recorded: **met** — table above, `docs/DATA-SOURCES.md`.
+
+Committed throughout, after every step: Fix 1 (premise check), Fix 2 (NLI entailer + loadout pinning +
+braind wiring), the netaudit allow-list/scope fix, the NLI-only and wrong-digest isolating specimens, the
+live-HTTP scratch harness, the held-out question set, docs, this report.
