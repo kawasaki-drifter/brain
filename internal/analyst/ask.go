@@ -27,15 +27,28 @@ func Ask(ctx context.Context, store *obs.Store, drafter Drafter, question string
 	if err != nil {
 		return AskResult{}, err
 	}
-	// Round-7 Fix 1: the question-premise check runs BEFORE the analyst is ever called — a
-	// question whose own presupposition (round-6 REVIEW.md Finding 1's Q4: "why did X fire on Y"
-	// presupposes "X fired on Y") has no support in what was just retrieved never reaches drafting
-	// at all, so there is no claim for a topic-abandoning restatement to hide behind (see
-	// premise.go's own doc comment for why round 6's own after-the-fact guards could not close
-	// this). Ask-only, same scoping rationale guardQuestionRelevance's own call site already
-	// states: Report's section prompts are fixed categorical templates, not a user's own question,
-	// so they have no premise of this kind to presuppose.
-	if premise, has := QuestionPresupposition(question); has {
+	// Round-7 Fix 1 / round-8 Check 1 (BRIEF-R8.md): the question-FOCUS check runs BEFORE the
+	// analyst is ever called — a question that asks about a specific attribute (Q2's own "fuel
+	// status") the store never addresses never reaches drafting at all, so there is no claim for
+	// a topic-abandoning-but-grounded restatement to hide behind (round-7 REVIEW.md §7 Finding 1).
+	// Ask-only, same scoping rationale guardQuestionRelevance's own call site already states:
+	// Report's section prompts are fixed categorical templates, not a user's own question, so they
+	// have no focus or premise of this kind to presuppose.
+	if focus, has := QuestionFocus(question); has {
+		if unsupported, reason := FocusUnsupported(ctx, focus, retrieved.ContextBlock); unsupported {
+			return AskResult{
+				Lines:           []Line{unknownLine(reason)},
+				MatchedTerms:    retrieved.MatchedTerms,
+				ObservationsLen: len(retrieved.Observations), Truncated: retrieved.Truncated,
+			}, nil
+		}
+	}
+	// Round-7 Fix 1 / round-8 Check 2 (BRIEF-R8.md): every clause the question presupposes true —
+	// not just one anchored to a leading WH-word (round-7 REVIEW.md §6: "what did BRAVO 2 do after
+	// the vehicles fired?" hides its false premise in a subordinate clause a "what" question was
+	// never scanned for) — must be supported in what was just retrieved. See premise.go's own doc
+	// comment for why round 6's own after-the-fact guards could not close this on their own.
+	for _, premise := range ClausePresuppositions(question) {
 		if unsupported, reason := PresuppositionUnsupported(ctx, premise, retrieved.ContextBlock); unsupported {
 			return AskResult{
 				Lines:           []Line{unknownLine(reason)},
