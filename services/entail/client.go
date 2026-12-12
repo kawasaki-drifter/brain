@@ -111,7 +111,7 @@ func (c *Client) spawnLocked() error {
 			return fmt.Errorf("entail artifact %q: digest mismatch on (re)spawn (have %s, want %s)", a.Path, got, a.SHA256)
 		}
 	}
-	cmd := exec.Command(c.bin.Path, "--ort-lib", c.ortLib.Path, "--model", c.model.Path, "--tokenizer", c.tokenizer.Path)
+	cmd := exec.Command(c.bin.Path, "--ort-lib", c.ortLib.Path, "--model", c.model.Path, "--tokenizer", c.tokenizer.Path) // netaudit-allow: the one entail-specialist spawn, local ONNX NLI helper, digests verified just above
 	// NOT os.Stderr (24SPILL-P6 residual): that would inherit straight into scd's own fd 2, which
 	// cmd/superd points at runDir/target.log — plaintext, mode 0644, outside the seal. scd-entail is
 	// handed premise/hypothesis text derived from the corpus, so anything it writes on a tokenizer or

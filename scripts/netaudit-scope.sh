@@ -8,10 +8,12 @@
 #
 # "Product closure" = every brain/* package go list -deps finds reachable from cmd/braind — every
 # door (tak, kafka, mumble, video) and every service any of them use, transitively, however many
-# import hops away — UNION cmd/rfdetr, services/detect's own spawned subprocess helper. That
-# union is needed because cmd/rfdetr is real, shipped product code (gate-prd3.sh's own
-# PRODUCT_DIRS already treats it as such) but is reached by exec.Command at runtime, never by
-# Go import, so go list -deps cannot find it on its own.
+# import hops away — UNION cmd/rfdetr, services/detect's own spawned subprocess helper, and
+# (phase-6 round 7) cmd/brain-entail, services/entail's own spawned subprocess helper for the
+# NLI claim-support veto. Both unions exist for the identical reason: cmd/rfdetr/cmd/brain-entail
+# are real, shipped product code (gate-prd3.sh's own PRODUCT_DIRS already treats cmd/rfdetr as
+# such) but are reached by exec.Command at runtime, never by Go import, so go list -deps cannot
+# find either on its own.
 #
 # The test-only / publisher-harness packages (internal/testharness, cmd/replay, cmd/videogen,
 # cmd/patrolgen, cmd/voicegen, cmd/videopub, cmd/videobench) stay excluded — but this script does
@@ -35,7 +37,7 @@ for h in $HARNESS; do
 	fi
 done
 
-PKGS=$(printf '%s\nbrain/cmd/rfdetr\n' "$DEPS")
+PKGS=$(printf '%s\nbrain/cmd/rfdetr\nbrain/cmd/brain-entail\n' "$DEPS")
 
 # shellcheck disable=SC2086
 go run ./scripts/netaudit $PKGS
