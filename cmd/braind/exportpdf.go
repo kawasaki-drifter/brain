@@ -86,7 +86,7 @@ func renderReportPDF(ctx context.Context, store blobFetcher, report analyst.Repo
 	pdf.CellFormat(0, 22, "SYNTHETIC / DEMO DATA", "", 1, "L", false, 0, "")
 	pdf.SetFont("Helvetica", "", 10)
 	pdf.CellFormat(0, 14, fmt.Sprintf("Generated %s", now.UTC().Format(time.RFC3339)), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 14, fmt.Sprintf("Generator model: %s (digest %s)", generatorModel, truncateDigest(generatorDigest)), "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 14, sanitizePDFText(fmt.Sprintf("Generator model: %s (digest %s)", generatorModel, truncateDigest(generatorDigest))), "", 1, "L", false, 0, "")
 	pdf.CellFormat(0, 14, fmt.Sprintf("Report: %s", report.Kind), "", 1, "L", false, 0, "")
 	pdf.Ln(10)
 
@@ -165,7 +165,7 @@ func truncateDigest(d string) string {
 		return "unpinned"
 	}
 	if len(d) > 16 {
-		return d[:16] + "…"
+		return d[:16] + "..."
 	}
 	return d
 }

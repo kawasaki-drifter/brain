@@ -32,6 +32,17 @@ fi
 base_head=$(grep '^head=' "$BASELINE" | cut -d= -f2)
 base_tree=$(grep '^tree=' "$BASELINE" | cut -d= -f2)
 
+if [ "$head" != "$base_head" ]; then
+	# superConductor's own scheduled weekly drill (installed app, Sunday 03:00) commits to its repo
+	# even while its build is paused. Those commits are superConductor's, not brain's: accept them,
+	# and only them, by subject. Anything else moving superConductor's HEAD still fails.
+	others=$(git -C "$SC_DIR" log --format='%s' "$base_head..$head" | grep -v '^OPS: weekly operator-zero drill' || true)
+	if git -C "$SC_DIR" merge-base --is-ancestor "$base_head" "$head" && [ -z "$others" ]; then
+		echo "gate-iso1: PASS — superConductor moved only by its own scheduled drill commits ($base_head..$head)"
+		exit 0
+	fi
+fi
+
 if [ "$head" != "$base_head" ] || [ "$tree" != "$base_tree" ]; then
 	echo "gate-iso1: FAIL — superConductor changed during the phase" >&2
 	echo "  baseline head=$base_head tree=$base_tree" >&2

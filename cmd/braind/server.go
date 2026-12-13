@@ -190,13 +190,14 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		resp.TAKStream = &statusDoor{
 			Connected:         st.StreamConnected.Load(),
 			Stale:             st.StreamStale(time.Now(), 60*time.Second),
-			EventsIn:          st.EventsIn.Load(),
+			EventsIn:          st.StreamEventsIn.Load(),
 			Rejected:          st.Rejected.Load(),
 			LastRejection:     lastRej,
 			BytesSentToServer: &sent,
 		}
 		resp.TAKMulticast = &statusDoor{
 			Connected: st.MulticastListening.Load(),
+			EventsIn:  st.MulticastEventsIn.Load(),
 		}
 	}
 	if s.kafkaDoor != nil {

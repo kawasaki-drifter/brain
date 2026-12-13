@@ -70,18 +70,13 @@ follows this same order.
    whenever a question's own words match an area or roster name — this is what makes Q1
    reliable here (`ops/phase-7/BUILD-REPORT.md` "Step 6").
 
-3. **SITREP** — click SITREP. **Expect every section honestly UNKNOWN in this build's full
-   demo scenario** — this is a recorded, understood limit, not a bug to be surprised by. The
-   SITREP's per-section questions ("summarise the current tactical situation...") are
-   deliberately broad and carry no "bridge"/"BRAVO 2" term of their own, so they never take the
-   same area-narrowed retrieval path Q1 does; they fall back to the 122-event CoT patrol's own
-   volume, which (in this specific combination) outweighs the voice evidence in the drafter's
-   context. What this DOES demonstrate honestly: five sections, each either a real cited claim
-   or an explicit UNKNOWN naming its failed check — never silently dropped, never invented
-   (`docs/00-PRODUCT.md` §2: "A half-filled SITREP is honest; an invented contact is the worst
-   failure this product can have"). For the headline "what happened at the bridge" capability,
-   point back to Q1, which IS reliable here — see `ops/phase-7/BUILD-REPORT.md` "Step 6" for the
-   full account of why these two differ.
+3. **SITREP** — click SITREP. Each of the five sections comes back either as a cited claim or as
+   an explicit UNKNOWN naming the check it failed. **Which sections are cited varies from run to
+   run** (the broad per-section questions do not take Q1's area-narrowed retrieval path), so do not
+   promise a particular mix. What it demonstrates every time: nothing is silently dropped and nothing
+   is invented (`docs/00-PRODUCT.md` §2: "A half-filled SITREP is honest; an invented contact is the
+   worst failure this product can have"). For the headline "what happened at the bridge" moment,
+   use Q1, which is reliable here.
 
 4. **Export PDF** — click "Export PDF" under the SITREP. A PDF downloads with the same lines,
    UNKNOWN sections included, each with its evidence IDs, headed "SYNTHETIC / DEMO DATA" plus

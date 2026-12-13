@@ -33,9 +33,13 @@ type Stats struct {
 	MulticastListening atomic.Bool
 	MulticastLastEvent atomic.Int64
 
-	EventsIn      atomic.Int64
-	Rejected      atomic.Int64
-	LastRejection atomic.Pointer[string]
+	EventsIn atomic.Int64 // total across both paths
+	// StreamEventsIn and MulticastEventsIn split EventsIn by path, so /v1/status credits each
+	// event to the door that actually received it.
+	StreamEventsIn    atomic.Int64
+	MulticastEventsIn atomic.Int64
+	Rejected          atomic.Int64
+	LastRejection     atomic.Pointer[string]
 
 	// BytesSent is every application-layer byte brain has written to the TAK server connection,
 	// across the life of the process (handshake + post-handshake). Nothing in this package
@@ -231,6 +235,7 @@ func (d *Door) dialStreamOnce(ctx context.Context) {
 		raw := append([]byte(nil), sc.Bytes()...)
 		d.Stats.StreamLastEvent.Store(time.Now().UnixNano())
 		d.Stats.EventsIn.Add(1)
+		d.Stats.StreamEventsIn.Add(1)
 		d.emit(raw, "tak-stream", d.cfg.ServerAddr)
 	}
 	if err := sc.Err(); err != nil && ctx.Err() == nil {
@@ -332,6 +337,7 @@ func (d *Door) runMulticast(ctx context.Context) {
 		raw := append([]byte(nil), buf[:n]...)
 		d.Stats.MulticastLastEvent.Store(time.Now().UnixNano())
 		d.Stats.EventsIn.Add(1)
+		d.Stats.MulticastEventsIn.Add(1)
 		d.emit(raw, "tak-multicast", net.JoinHostPort(d.cfg.MulticastGroup, itoa(d.cfg.MulticastPort)))
 	}
 }
